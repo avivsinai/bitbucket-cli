@@ -11,7 +11,7 @@ All notable changes to this project will be documented here. The format follows
   the last line. Data Center needs 9.2 or later and bkt refuses older servers
   before it writes. `bkt pr comments --details` shows the range as
   `path:50-55`, and `--json` includes it
-  ([#427](https://github.com/avivsinai/bitbucket-cli/issues/427)).
+  ([#428](https://github.com/avivsinai/bitbucket-cli/pull/428)).
 
 ## [0.41.1] - 2026-11-26
 ### Fixed
