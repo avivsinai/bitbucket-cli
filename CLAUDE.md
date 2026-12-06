@@ -42,7 +42,6 @@ This is the master agent instruction file for this repository. Keep repository p
   and the resulting release PR; do not create manual tags or GitHub releases.
 - A push to `master` updates the AvivSinai marketplace immediately for the `bkt` skill.
 - Keep `CHANGELOG.md` and skill/plugin metadata on one version in the release commit; after the release PR merges, CI validates the merged commit, creates the tag with the release GitHub App, publishes GitHub/Homebrew artifacts, and uses the committed changelog entry as the GitHub release notes. Releases are immutable: a failed publish is fixed with the next patch, never by re-running a tag.
-- The `release` job in `release.yml` waits for the maintainer to approve the `release` environment (required reviewer, `master` only). Only the maintainer approves it, in the GitHub UI. An agent must never approve it, even when its `gh` token is the maintainer's: after a release PR merges, tell the maintainer that the run waits for approval.
 - `master` is ruleset-protected (PR only, required checks, squash/linear). Never merge past red or pending checks, or push a tag, unless the maintainer declares a crisis.
 - Bitbucket Cloud browser OAuth (`bkt auth login --kind cloud --web`) is
   zero-config in every build — release binaries, Homebrew core, `go install`,
