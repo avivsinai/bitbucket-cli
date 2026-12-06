@@ -26,6 +26,12 @@
 
 3. **Automation** (all handled by `release.yml` after the release PR merges)
    - The workflow validates the merged release commit on `master`.
+   - The `release` job then waits for maintainer approval in the `release`
+     environment (**Actions → the run → Review deployments**). The tag, the
+     GitHub release, Homebrew, WinGet and the `Publish skills` job wait for
+     that approval. `notify-marketplace.yml` is not gated: it refreshes the
+     marketplace when the release commit lands on `master`. The environment
+     accepts only `master`.
    - It creates `vX.Y.Z` only after the merged commit passes verification,
      using a token from the release GitHub App (`vars.RELEASE_APP_CLIENT_ID`,
      `secrets.RELEASE_APP_PRIVATE_KEY`). The `v*` tag ruleset lets only that
