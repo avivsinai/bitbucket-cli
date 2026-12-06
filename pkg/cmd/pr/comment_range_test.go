@@ -10,7 +10,8 @@ import (
 
 func TestCommentLineRangeDC(t *testing.T) {
 	marker := map[string]any{"startLine": 50, "startLineType": "ADDED"}
-	anchor := map[string]any{"path": "src/main.go", "line": 55, "lineType": "ADDED", "fileType": "TO", "multilineMarker": marker}
+	span := map[string]any{"srcSpanStart": 48, "srcSpanEnd": 52, "dstSpanStart": 50, "dstSpanEnd": 55}
+	anchor := map[string]any{"path": "src/main.go", "line": 55, "lineType": "ADDED", "fileType": "TO", "multilineMarker": marker, "multilineSpan": span}
 	var posted map[string]any
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -65,13 +66,17 @@ func TestCommentLineRangeDC(t *testing.T) {
 				MultilineMarker struct {
 					StartLine int `json:"startLine"`
 				} `json:"multilineMarker"`
+				MultilineSpan struct {
+					DstSpanStart int `json:"dstSpanStart"`
+				} `json:"multilineSpan"`
 			} `json:"anchor"`
 		} `json:"comments"`
 	}
 	if err := json.Unmarshal([]byte(stdout), &payload); err != nil {
 		t.Fatalf("decode JSON: %v", err)
 	}
-	if len(payload.Comments) != 1 || payload.Comments[0].Anchor.MultilineMarker.StartLine != 50 || payload.Comments[0].Anchor.Line != 55 {
+	if len(payload.Comments) != 1 || payload.Comments[0].Anchor.MultilineMarker.StartLine != 50 || payload.Comments[0].Anchor.Line != 55 ||
+		payload.Comments[0].Anchor.MultilineSpan.DstSpanStart != 50 {
 		t.Fatalf("comments = %+v", payload.Comments)
 	}
 }
