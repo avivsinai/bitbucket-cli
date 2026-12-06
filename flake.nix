@@ -17,7 +17,7 @@
           pname = "bkt";
           inherit version;
           src = ./.;
-          vendorHash = "sha256-lkcck6ZdcBrCKRWATdbuhlOI8elfQh8yg1i4ePEzBaA=";
+          vendorHash = "sha256-HoeLRxUI+3wbsfetjJPQP4HorEQiPzEKaCSeDrMNfWY=";
 
           subPackages = [ "cmd/bkt" ];
 
