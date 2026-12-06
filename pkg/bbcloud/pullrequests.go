@@ -558,7 +558,10 @@ type CommentOptions struct {
 	File     string
 	FromLine int
 	ToLine   int
-	Pending  bool
+	// StartLine, when set, makes the comment span StartLine through
+	// FromLine or ToLine on the same side of the diff.
+	StartLine int
+	Pending   bool
 }
 
 // CommentPullRequest adds a comment to the pull request.
@@ -596,6 +599,13 @@ func (c *Client) createPullRequestComment(ctx context.Context, workspace, repoSl
 		if opts.FromLine > 0 {
 			inline["from"] = opts.FromLine
 		}
+		if opts.StartLine > 0 {
+			if opts.ToLine > 0 {
+				inline["start_to"] = opts.StartLine
+			} else {
+				inline["start_from"] = opts.StartLine
+			}
+		}
 		body["inline"] = inline
 	}
 
@@ -626,6 +636,16 @@ func (c *Client) createPullRequestComment(ctx context.Context, workspace, repoSl
 				"comment created (id %d) but Bitbucket did not thread it under parent %d; the parent may not be a valid reply target (e.g. resolved, deleted, or a comment that does not accept replies) — delete the stray comment or retry against a top-level comment",
 				created.ID, opts.ParentID,
 			)
+		}
+	}
+
+	if opts.StartLine > 0 && created.ID != 0 && created.Inline != nil {
+		start := created.Inline.StartFrom
+		if opts.ToLine > 0 {
+			start = created.Inline.StartTo
+		}
+		if start == nil || *start != opts.StartLine {
+			return nil, fmt.Errorf("comment %d was created, but Bitbucket did not keep the line range starting at line %d", created.ID, opts.StartLine)
 		}
 	}
 
@@ -869,6 +889,10 @@ type PullRequestComment struct {
 		Path string `json:"path"`
 		From *int   `json:"from"`
 		To   *int   `json:"to"`
+		// StartFrom and StartTo are the first line of a multi-line comment;
+		// From and To are then its last line.
+		StartFrom *int `json:"start_from,omitempty"`
+		StartTo   *int `json:"start_to,omitempty"`
 	} `json:"inline,omitempty"`
 }
 
