@@ -57,16 +57,7 @@ else
 endif
 
 sync-skills:
-ifeq ($(OS),Windows_NT)
-	@powershell -NoProfile -ExecutionPolicy Bypass -Command "$$ErrorActionPreference='Stop'; if (-not (Test-Path -LiteralPath skills/bkt -PathType Container)) { Write-Error 'skills/bkt is not a directory'; exit 1 }; foreach ($$mirror in @('.claude/skills/bkt','.agents/skills/bkt')) { if (Test-Path -LiteralPath $$mirror) { Remove-Item -LiteralPath $$mirror -Recurse -Force }; Copy-Item -LiteralPath skills/bkt -Destination $$mirror -Recurse }; Write-Host 'Skill mirrors synced'"
-else
-	@test -d skills/bkt || { echo "ERROR: skills/bkt is not a directory"; exit 1; }
-	@for mirror in .claude/skills/bkt .agents/skills/bkt; do \
-		rm -rf "$$mirror"; \
-		cp -R skills/bkt "$$mirror"; \
-	done
-	@echo "Skill mirrors synced"
-endif
+	$(GO) run ./cmd/docgen -sync-only
 
 $(BIN): $(SOURCES) go.mod go.sum
 	@$(call MKDIR_P,$(BIN_DIR))
@@ -111,8 +102,7 @@ clean:
 	@$(call RM_RF,dist)
 
 generate-skill:
-	$(GO) run ./cmd/docgen -o skills/bkt/rules
-	$(MAKE) sync-skills
+	$(GO) run ./cmd/docgen
 
 check-generated-skill: require-bash
 ifeq ($(OS),Windows_NT)

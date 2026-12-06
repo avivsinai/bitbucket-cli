@@ -18,15 +18,13 @@ mkdir -p "$TMPDIR/rules"
 
 "$GO" run ./cmd/docgen -o "$TMPDIR/rules"
 
-# Compare generated rule files (ignore manually authored files in RULES_DIR
-# and trailing blank lines that end-of-file-fixer may strip)
+# Compare generated rule files (ignore manually authored files in RULES_DIR)
 STALE=""
 for f in "$TMPDIR/rules"/*.md; do
     name="$(basename "$f")"
     if [ ! -f "$RULES_DIR/$name" ]; then
         STALE="${STALE}missing: $name\n"
-    elif ! diff <(sed -e :a -e '/^\n*$/{$d;N;ba' -e '}' "$RULES_DIR/$name") \
-                 <(sed -e :a -e '/^\n*$/{$d;N;ba' -e '}' "$f") >/dev/null 2>&1; then
+    elif ! cmp -s "$RULES_DIR/$name" "$f"; then
         STALE="${STALE}differs: $name\n"
     fi
 done

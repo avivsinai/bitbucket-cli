@@ -15,6 +15,7 @@ This is the master agent instruction file for this repository. Keep repository p
 - `make test` or `go test ./...` runs the full unit test suite.
 - `make fmt` formats the codebase with `go fmt ./...`.
 - `make tidy` syncs module dependencies with `go mod tidy`.
+- `make generate-skill` regenerates `skills/bkt/rules` from command help and syncs the `.claude/` and `.agents/` skill mirrors; run it after any change to command help text. After a hand edit under `skills/bkt/`, run `make sync-skills`.
 - `go run ./cmd/bkt --help` is the quick local smoke test.
 - Windows-native development is supported: the same Make targets run under GNU
   Make with cmd.exe-pinned recipes, and the `build-windows` CI job is the
