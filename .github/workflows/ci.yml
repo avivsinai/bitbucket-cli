@@ -104,6 +104,9 @@ jobs:
       - name: Install GNU Make
         run: choco install make --no-progress -y
 
+      - name: Sync skills via GNU Make
+        run: make sync-skills
+
       - name: Check skill sync via GNU Make
         run: make check-skills
 
