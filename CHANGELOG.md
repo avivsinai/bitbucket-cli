@@ -13,6 +13,11 @@ All notable changes to this project will be documented here. The format follows
   `path:50-55`, and `--json` includes it
   ([#428](https://github.com/avivsinai/bitbucket-cli/pull/428)).
 
+### Security
+- Release tooling: the pinned `skild` CLI now installs `tar` 8.1.3 through an
+  npm override, which closes ten node-tar advisories (path escape, symlink
+  containment, PAX parsing).
+
 ## [0.41.1] - 2026-11-26
 ### Fixed
 - `bkt skill publish` strips only direct install metadata keys. Nested keys,
