@@ -140,3 +140,31 @@ func TestCommentLineRangeCloud(t *testing.T) {
 		t.Fatalf("missing range in --details output: %s", stdout)
 	}
 }
+
+func TestTaskCreateLineRangeDC(t *testing.T) {
+	var posted map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.URL.Path == "/rest/api/1.0/application-properties":
+			_ = json.NewEncoder(w).Encode(map[string]any{"version": "10.0.0"})
+		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/pull-requests/42/blocker-comments"):
+			_ = json.NewDecoder(r.Body).Decode(&posted)
+			w.WriteHeader(http.StatusCreated)
+			_ = json.NewEncoder(w).Encode(map[string]any{"id": 77, "text": "split this", "state": "OPEN", "anchor": posted["anchor"]})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	if _, stderr, err := runCLI(t, dcConfig(srv.URL), "pr", "task", "create", "42", "--text", "split this",
+		"--file", "src/main.go", "--start-line", "10", "--from-line", "12"); err != nil {
+		t.Fatalf("task create: %v (stderr=%s)", err, stderr)
+	}
+	sent, _ := posted["anchor"].(map[string]any)
+	marker, _ := sent["multilineMarker"].(map[string]any)
+	if sent["line"] != float64(12) || sent["fileType"] != "FROM" || marker["startLine"] != float64(10) || marker["startLineType"] != "REMOVED" {
+		t.Fatalf("posted anchor = %#v", posted["anchor"])
+	}
+}
