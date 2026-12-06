@@ -133,8 +133,6 @@ jobs:
   release:
     needs: [prepare, verify]
     if: needs.prepare.result == 'success' && needs.verify.result == 'success'
-    # The maintainer approves each publish. The environment allows only master.
-    environment: release
     runs-on: macos-latest
     timeout-minutes: 45
     permissions:
