@@ -5,6 +5,8 @@ All notable changes to this project will be documented here. The format follows
 [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
+
+## [0.42.0] - 2026-12-06
 ### Added
 - `bkt pr comment` and `bkt pr task create` take `--start-line` to anchor an
   inline comment or task to a range of lines; `--from-line` or `--to-line` is
@@ -17,6 +19,7 @@ All notable changes to this project will be documented here. The format follows
 - Release tooling: the pinned `skild` CLI now installs `tar` 8.1.3 through an
   npm override, which closes ten node-tar advisories (path escape, symlink
   containment, PAX parsing) ([#429](https://github.com/avivsinai/bitbucket-cli/pull/429)).
+
 
 ## [0.41.1] - 2026-11-26
 ### Fixed
@@ -1073,7 +1076,8 @@ All notable changes to this project will be documented here. The format follows
 ## [0.1.0] - 2025-10-26
 - Initial public release of `bkt`.
 
-[Unreleased]: https://github.com/avivsinai/bitbucket-cli/compare/v0.41.1...HEAD
+[Unreleased]: https://github.com/avivsinai/bitbucket-cli/compare/v0.42.0...HEAD
+[0.42.0]: https://github.com/avivsinai/bitbucket-cli/compare/v0.41.1...v0.42.0
 [0.41.1]: https://github.com/avivsinai/bitbucket-cli/compare/v0.41.0...v0.41.1
 [0.41.0]: https://github.com/avivsinai/bitbucket-cli/compare/v0.40.4...v0.41.0
 [0.40.4]: https://github.com/avivsinai/bitbucket-cli/compare/v0.40.3...v0.40.4
