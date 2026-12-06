@@ -16,7 +16,7 @@ All notable changes to this project will be documented here. The format follows
 ### Security
 - Release tooling: the pinned `skild` CLI now installs `tar` 8.1.3 through an
   npm override, which closes ten node-tar advisories (path escape, symlink
-  containment, PAX parsing).
+  containment, PAX parsing) ([#429](https://github.com/avivsinai/bitbucket-cli/pull/429)).
 
 ## [0.41.1] - 2026-11-26
 ### Fixed
