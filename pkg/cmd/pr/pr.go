@@ -2857,15 +2857,17 @@ func runReopen(cmd *cobra.Command, f *cmdutil.Factory, id int, opts *reopenOptio
 }
 
 type commentAnchorOptions struct {
-	File     string
-	FromLine int
-	ToLine   int
+	File      string
+	FromLine  int
+	ToLine    int
+	StartLine int
 }
 
 func (opts *commentAnchorOptions) registerFlags(cmd *cobra.Command) {
 	cmd.Flags().StringVar(&opts.File, "file", "", "File path in the diff (requires --from-line or --to-line)")
 	cmd.Flags().IntVar(&opts.FromLine, "from-line", 0, "Line in the old file (removed/source side)")
 	cmd.Flags().IntVar(&opts.ToLine, "to-line", 0, "Line in the new file (added/destination side)")
+	cmd.Flags().IntVar(&opts.StartLine, "start-line", 0, "First line of a multi-line range on the same side; --from-line or --to-line is the last line (Data Center 9.2+)")
 }
 
 func (opts *commentAnchorOptions) validate(cmd *cobra.Command) error {
@@ -2874,7 +2876,8 @@ func (opts *commentAnchorOptions) validate(cmd *cobra.Command) error {
 	hasFile := opts.File != ""
 	hasFromLine := cmd.Flags().Changed("from-line")
 	hasToLine := cmd.Flags().Changed("to-line")
-	hasInline := hasFile || hasFromLine || hasToLine
+	hasStartLine := cmd.Flags().Changed("start-line")
+	hasInline := hasFile || hasFromLine || hasToLine || hasStartLine
 
 	if fileFlagChanged && !hasFile {
 		return fmt.Errorf("--file value must not be blank")
@@ -2888,14 +2891,23 @@ func (opts *commentAnchorOptions) validate(cmd *cobra.Command) error {
 	if hasFromLine && hasToLine {
 		return fmt.Errorf("--from-line and --to-line are mutually exclusive")
 	}
+	if hasStartLine && !hasFromLine && !hasToLine {
+		return fmt.Errorf("--start-line requires --from-line or --to-line as the last line of the range")
+	}
 	if cmd.Flags().Changed("parent") && hasInline {
-		return fmt.Errorf("--parent cannot be combined with inline comment flags (--file, --from-line, --to-line)")
+		return fmt.Errorf("--parent cannot be combined with inline comment flags (--file, --from-line, --to-line, --start-line)")
 	}
 	if hasFromLine && opts.FromLine <= 0 {
 		return fmt.Errorf("--from-line must be a positive integer")
 	}
 	if hasToLine && opts.ToLine <= 0 {
 		return fmt.Errorf("--to-line must be a positive integer")
+	}
+	if hasStartLine && opts.StartLine <= 0 {
+		return fmt.Errorf("--start-line must be a positive integer")
+	}
+	if hasStartLine && opts.StartLine >= max(opts.FromLine, opts.ToLine) {
+		return fmt.Errorf("--start-line must be before the last line of the range")
 	}
 	return nil
 }
@@ -2917,8 +2929,10 @@ func newCommentCmd(f *cmdutil.Factory) *cobra.Command {
 		Short: "Comment on a pull request",
 		Long: `Add a comment to a pull request. Comments can be general (activity-level),
 threaded replies (via --parent), or inline on a specific file and line in the
-diff (via --file with --from-line or --to-line). Use --pending to create a
-draft review comment that is not visible until submitted.
+diff (via --file with --from-line or --to-line). Add --start-line to cover a
+range of lines on the same side of the diff; --from-line or --to-line is then
+the last line of the range. Data Center needs 9.2 or later for ranges. Use
+--pending to create a draft review comment that is not visible until submitted.
 
 Works on both Data Center and Cloud.`,
 		Example: `  # Add a general comment
@@ -2929,6 +2943,9 @@ Works on both Data Center and Cloud.`,
 
   # Add an inline comment on a specific line in the new file
   bkt pr comment 42 --text "Nit: rename this variable" --file src/main.go --to-line 55
+
+  # Add an inline comment on lines 50-55 of the new file
+  bkt pr comment 42 --text "Extract this block" --file src/main.go --start-line 50 --to-line 55
 
   # Add a pending (draft) inline comment
   bkt pr comment 42 --text "Consider error handling here" --file api.go --to-line 30 --pending`,
@@ -2991,12 +3008,13 @@ func runComment(cmd *cobra.Command, f *cmdutil.Factory, id int, opts *commentOpt
 		defer cancel()
 
 		if err := client.CommentPullRequest(ctx, projectKey, repoSlug, id, bbdc.CommentOptions{
-			Text:     opts.Text,
-			ParentID: opts.ParentID,
-			File:     opts.File,
-			FromLine: opts.FromLine,
-			ToLine:   opts.ToLine,
-			Pending:  opts.Pending,
+			Text:      opts.Text,
+			ParentID:  opts.ParentID,
+			File:      opts.File,
+			FromLine:  opts.FromLine,
+			ToLine:    opts.ToLine,
+			StartLine: opts.StartLine,
+			Pending:   opts.Pending,
 		}); err != nil {
 			return err
 		}
@@ -3026,12 +3044,13 @@ func runComment(cmd *cobra.Command, f *cmdutil.Factory, id int, opts *commentOpt
 		defer cancel()
 
 		if err := client.CommentPullRequest(ctx, workspace, repoSlug, id, bbcloud.CommentOptions{
-			Text:     opts.Text,
-			ParentID: opts.ParentID,
-			File:     opts.File,
-			FromLine: opts.FromLine,
-			ToLine:   opts.ToLine,
-			Pending:  opts.Pending,
+			Text:      opts.Text,
+			ParentID:  opts.ParentID,
+			File:      opts.File,
+			FromLine:  opts.FromLine,
+			ToLine:    opts.ToLine,
+			StartLine: opts.StartLine,
+			Pending:   opts.Pending,
 		}); err != nil {
 			return err
 		}

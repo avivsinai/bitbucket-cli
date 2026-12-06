@@ -123,6 +123,8 @@ func newTaskCreateCmd(f *cmdutil.Factory, opts *taskOptions) *cobra.Command {
 		Short: "Create a task on a pull request",
 		Long: `Create a task on a pull request. To anchor it to a line in the diff, use
 --file with exactly one of --from-line (source side) or --to-line (destination side).
+Add --start-line to anchor it to a range of lines on the same side; the
+line flag is then the last line of the range (Data Center 9.2 or later).
 
 Data Center creates an anchored blocker comment in one request. Cloud creates
 an inline comment with the task text, then attaches the task to it. If the
@@ -133,7 +135,9 @@ For anchored writes, bkt skips its automatic request retries. On Cloud, it
 refreshes expiring saved OAuth credentials before the first write.`,
 		Example: `  bkt pr task create 42 --text "Add unit tests"
 
-  bkt pr task create 42 --text "Add a nil check here" --file src/main.go --to-line 55`,
+  bkt pr task create 42 --text "Add a nil check here" --file src/main.go --to-line 55
+
+  bkt pr task create 42 --text "Split this function" --file src/main.go --start-line 50 --to-line 55`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			id, err := parsePRID(args[0])
@@ -329,7 +333,7 @@ func runTaskCreate(cmd *cobra.Command, f *cmdutil.Factory, opts *taskOptions) er
 			task, err = client.CreatePullRequestTask(ctx, projectKey, repoSlug, opts.ID, opts.Text)
 		} else {
 			task, err = client.CreateInlinePullRequestTask(ctx, projectKey, repoSlug, opts.ID, bbdc.CommentOptions{
-				Text: opts.Text, File: opts.File, FromLine: opts.FromLine, ToLine: opts.ToLine,
+				Text: opts.Text, File: opts.File, FromLine: opts.FromLine, ToLine: opts.ToLine, StartLine: opts.StartLine,
 			})
 		}
 		if err != nil {
@@ -358,7 +362,7 @@ func runTaskCreate(cmd *cobra.Command, f *cmdutil.Factory, opts *taskOptions) er
 			task, err = client.CreatePullRequestTask(ctx, workspace, repoSlug, opts.ID, opts.Text)
 		} else {
 			task, commentID, err = client.CreateInlinePullRequestTask(ctx, workspace, repoSlug, opts.ID, bbcloud.CommentOptions{
-				Text: opts.Text, File: opts.File, FromLine: opts.FromLine, ToLine: opts.ToLine,
+				Text: opts.Text, File: opts.File, FromLine: opts.FromLine, ToLine: opts.ToLine, StartLine: opts.StartLine,
 			})
 		}
 		if err != nil {

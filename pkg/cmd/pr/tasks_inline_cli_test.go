@@ -32,6 +32,9 @@ func TestPRTaskCreateInlineValidation(t *testing.T) {
 		{"both sides", []string{"--file", "test.go", "--from-line", "10", "--to-line", "11"}, "mutually exclusive"},
 		{"zero from", []string{"--file", "test.go", "--from-line", "0"}, "--from-line must be a positive integer"},
 		{"negative to", []string{"--file", "test.go", "--to-line", "-1"}, "--to-line must be a positive integer"},
+		{"start without end", []string{"--start-line", "5"}, "--start-line requires --from-line or --to-line"},
+		{"zero start", []string{"--file", "test.go", "--start-line", "0", "--to-line", "10"}, "--start-line must be a positive integer"},
+		{"start after end", []string{"--file", "test.go", "--start-line", "10", "--to-line", "10"}, "--start-line must be before the last line"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

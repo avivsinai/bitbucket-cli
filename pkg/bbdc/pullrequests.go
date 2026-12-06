@@ -57,6 +57,25 @@ type PullRequestCommentAnchor struct {
 	LineType string `json:"lineType"`
 	FileType string `json:"fileType"`
 	Orphaned bool   `json:"orphaned"`
+	// MultilineMarker and MultilineSpan are set only on multi-line comments
+	// (Data Center 9.2+). Line is then the last line of the range.
+	MultilineMarker *CommentMultilineMarker `json:"multilineMarker,omitempty"`
+	MultilineSpan   *CommentMultilineSpan   `json:"multilineSpan,omitempty"`
+}
+
+// CommentMultilineMarker is the first line of a multi-line comment.
+type CommentMultilineMarker struct {
+	StartLine     int    `json:"startLine"`
+	StartLineType string `json:"startLineType"`
+}
+
+// CommentMultilineSpan is the server-computed extent of a multi-line comment
+// on each side of the diff.
+type CommentMultilineSpan struct {
+	SrcSpanStart int `json:"srcSpanStart"`
+	SrcSpanEnd   int `json:"srcSpanEnd"`
+	DstSpanStart int `json:"dstSpanStart"`
+	DstSpanEnd   int `json:"dstSpanEnd"`
 }
 
 func (a *PullRequestCommentAnchor) UnmarshalJSON(data []byte) error {
@@ -78,6 +97,30 @@ func (a *PullRequestCommentAnchor) UnmarshalJSON(data []byte) error {
 	}
 	if value, ok := raw["orphaned"].(bool); ok {
 		a.Orphaned = value
+	}
+	if value, ok := raw["multilineMarker"].(map[string]any); ok {
+		marker := &CommentMultilineMarker{}
+		if n, ok := value["startLine"].(float64); ok {
+			marker.StartLine = int(n)
+		}
+		if t, ok := value["startLineType"].(string); ok {
+			marker.StartLineType = t
+		}
+		a.MultilineMarker = marker
+	}
+	if value, ok := raw["multilineSpan"].(map[string]any); ok {
+		span := &CommentMultilineSpan{}
+		for key, dst := range map[string]*int{
+			"srcSpanStart": &span.SrcSpanStart,
+			"srcSpanEnd":   &span.SrcSpanEnd,
+			"dstSpanStart": &span.DstSpanStart,
+			"dstSpanEnd":   &span.DstSpanEnd,
+		} {
+			if n, ok := value[key].(float64); ok {
+				*dst = int(n)
+			}
+		}
+		a.MultilineSpan = span
 	}
 	return nil
 }
@@ -659,15 +702,22 @@ type CommentOptions struct {
 	File     string
 	FromLine int
 	ToLine   int
-	Pending  bool
+	// StartLine, when set, makes the comment span StartLine through
+	// FromLine or ToLine on the same side of the diff (Data Center 9.2+).
+	StartLine int
+	Pending   bool
 }
 
 // CommentPullRequest adds a comment to the pull request.
 // When ParentID > 0, the comment is a threaded reply.
-// When File is set with FromLine or ToLine, the comment targets a specific diff line.
+// When File is set with FromLine or ToLine, the comment targets a specific diff line,
+// or a range of lines when StartLine is also set.
 func (c *Client) CommentPullRequest(ctx context.Context, projectKey, repoSlug string, prID int, opts CommentOptions) error {
 	if strings.TrimSpace(opts.Text) == "" {
 		return fmt.Errorf("comment text is required")
+	}
+	if err := c.requireMultilineComments(ctx, opts); err != nil {
+		return err
 	}
 
 	body := map[string]any{"text": opts.Text}
@@ -689,7 +739,14 @@ func (c *Client) CommentPullRequest(ctx context.Context, projectKey, repoSlug st
 	if err != nil {
 		return err
 	}
-	return c.http.Do(req, nil)
+	if opts.StartLine <= 0 {
+		return c.http.Do(req, nil)
+	}
+	var created PullRequestComment
+	if err := c.http.Do(req, &created); err != nil {
+		return err
+	}
+	return verifyMultilineAnchor(created.ID, created.Anchor, opts.StartLine)
 }
 
 func commentDiffAnchor(opts CommentOptions) map[string]any {
@@ -704,7 +761,42 @@ func commentDiffAnchor(opts CommentOptions) map[string]any {
 		anchor["lineType"] = "REMOVED"
 		anchor["fileType"] = "FROM"
 	}
+	if opts.StartLine > 0 {
+		anchor["multilineMarker"] = map[string]any{
+			"startLine":     opts.StartLine,
+			"startLineType": anchor["lineType"],
+		}
+	}
 	return anchor
+}
+
+// requireMultilineComments fails before any write when a line range is
+// requested from a server older than Data Center 9.2, which would otherwise
+// ignore the range and create a single-line comment.
+func (c *Client) requireMultilineComments(ctx context.Context, opts CommentOptions) error {
+	if opts.StartLine <= 0 {
+		return nil
+	}
+	version, err := c.ServerVersion(ctx)
+	if err != nil {
+		return fmt.Errorf("check server version for multi-line comment: %w", err)
+	}
+	if !versionAtLeast(version, 9, 2) {
+		return fmt.Errorf("multi-line comments (--start-line) need Bitbucket Data Center 9.2 or later; this server runs %s", version)
+	}
+	return nil
+}
+
+// verifyMultilineAnchor reports a created comment whose anchor came back
+// without the requested range. A response without an anchor is not checked.
+func verifyMultilineAnchor(commentID int, anchor *PullRequestCommentAnchor, startLine int) error {
+	if startLine <= 0 || anchor == nil {
+		return nil
+	}
+	if anchor.MultilineMarker == nil || anchor.MultilineMarker.StartLine != startLine {
+		return fmt.Errorf("comment %d was created, but Bitbucket did not keep the line range starting at line %d", commentID, startLine)
+	}
+	return nil
 }
 
 // UpdatePROptions configures pull request updates.

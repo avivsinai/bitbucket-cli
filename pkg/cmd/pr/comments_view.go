@@ -237,7 +237,11 @@ func printDCCommentDetails(w io.Writer, c bbdc.PullRequestComment, target bool) 
 	if c.Anchor != nil {
 		b.WriteString(indent + "File: " + c.Anchor.Path)
 		if c.Anchor.Line > 0 {
-			b.WriteString(":" + strconv.Itoa(c.Anchor.Line))
+			b.WriteString(":")
+			if m := c.Anchor.MultilineMarker; m != nil && m.StartLine > 0 && m.StartLine < c.Anchor.Line {
+				b.WriteString(strconv.Itoa(m.StartLine) + "-")
+			}
+			b.WriteString(strconv.Itoa(c.Anchor.Line))
 		}
 		if c.Anchor.Orphaned {
 			b.WriteString(" (orphaned)")
@@ -267,9 +271,9 @@ func printCloudCommentDetails(w io.Writer, c bbcloud.PullRequestComment, depth i
 	if c.Inline != nil {
 		b.WriteString(indent + "File: " + c.Inline.Path)
 		if c.Inline.To != nil {
-			b.WriteString(":" + strconv.Itoa(*c.Inline.To))
+			b.WriteString(":" + lineRange(c.Inline.StartTo, *c.Inline.To))
 		} else if c.Inline.From != nil {
-			b.WriteString(":" + strconv.Itoa(*c.Inline.From))
+			b.WriteString(":" + lineRange(c.Inline.StartFrom, *c.Inline.From))
 		}
 		b.WriteString("\n")
 	}
@@ -277,6 +281,15 @@ func printCloudCommentDetails(w io.Writer, c bbcloud.PullRequestComment, depth i
 	fmt.Fprintf(&b, "\n%s%s\n\n", indent, c.Content.Raw)
 	_, err := io.WriteString(w, b.String())
 	return err
+}
+
+// lineRange formats an inline comment's line, as "start-end" for a
+// multi-line comment.
+func lineRange(start *int, end int) string {
+	if start != nil && *start > 0 && *start < end {
+		return strconv.Itoa(*start) + "-" + strconv.Itoa(end)
+	}
+	return strconv.Itoa(end)
 }
 
 // printDiffContext writes diff lines as "marker source destination sign text";
