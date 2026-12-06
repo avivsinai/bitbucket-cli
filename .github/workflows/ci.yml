@@ -107,6 +107,11 @@ jobs:
       - name: Check skill sync via GNU Make
         run: make check-skills
 
+      - name: Sync skills via GNU Make
+        run: |
+          make sync-skills
+          git diff --exit-code -- .claude .agents
+
       - name: Build via GNU Make
         run: make build
 
