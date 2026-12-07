@@ -6,9 +6,11 @@ All notable changes to this project will be documented here. The format follows
 
 ## [Unreleased]
 
+## [0.42.1] - 2026-12-07
 ### Changed
 - `bkt mcp` uses the MCP Go SDK 1.9.0
   ([#432](https://github.com/avivsinai/bitbucket-cli/pull/432)).
+
 
 ## [0.42.0] - 2026-12-06
 ### Added
@@ -1080,7 +1082,8 @@ All notable changes to this project will be documented here. The format follows
 ## [0.1.0] - 2025-10-26
 - Initial public release of `bkt`.
 
-[Unreleased]: https://github.com/avivsinai/bitbucket-cli/compare/v0.42.0...HEAD
+[Unreleased]: https://github.com/avivsinai/bitbucket-cli/compare/v0.42.1...HEAD
+[0.42.1]: https://github.com/avivsinai/bitbucket-cli/compare/v0.42.0...v0.42.1
 [0.42.0]: https://github.com/avivsinai/bitbucket-cli/compare/v0.41.1...v0.42.0
 [0.41.1]: https://github.com/avivsinai/bitbucket-cli/compare/v0.41.0...v0.41.1
 [0.41.0]: https://github.com/avivsinai/bitbucket-cli/compare/v0.40.4...v0.41.0

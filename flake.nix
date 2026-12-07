@@ -11,7 +11,7 @@
       let
         pkgs = nixpkgs.legacyPackages.${system};
         # Kept in sync with the released version by scripts/release.sh.
-        version = "0.42.0";
+        version = "0.42.1";
 
         bkt = pkgs.buildGoModule {
           pname = "bkt";
