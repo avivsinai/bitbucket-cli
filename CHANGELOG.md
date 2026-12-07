@@ -6,6 +6,10 @@ All notable changes to this project will be documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+- `bkt mcp` uses the MCP Go SDK 1.9.0
+  ([#432](https://github.com/avivsinai/bitbucket-cli/pull/432)).
+
 ## [0.42.0] - 2026-12-06
 ### Added
 - `bkt pr comment` and `bkt pr task create` take `--start-line` to anchor an
