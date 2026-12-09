@@ -103,7 +103,7 @@ func (c *Client) CreateInlinePullRequestTask(ctx context.Context, projectKey, re
 	if strings.TrimSpace(opts.File) == "" || opts.FromLine < 0 || opts.ToLine < 0 || (opts.FromLine > 0) == (opts.ToLine > 0) {
 		return nil, fmt.Errorf("inline task requires a file and exactly one positive diff line")
 	}
-	if opts.StartLine < 0 || (opts.StartLine > 0 && opts.StartLine >= max(opts.FromLine, opts.ToLine)) {
+	if !validCommentStartLine(opts) {
 		return nil, fmt.Errorf("inline task start line must be positive and before the end line")
 	}
 	if opts.ParentID != 0 || opts.Pending {
