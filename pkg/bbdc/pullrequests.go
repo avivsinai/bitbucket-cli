@@ -716,7 +716,8 @@ func (c *Client) CommentPullRequest(ctx context.Context, projectKey, repoSlug st
 	if strings.TrimSpace(opts.Text) == "" {
 		return fmt.Errorf("comment text is required")
 	}
-	if err := c.requireMultilineComments(ctx, opts); err != nil {
+	includeSpan, err := c.multilineCommentNeedsSpan(ctx, opts)
+	if err != nil {
 		return err
 	}
 
@@ -728,7 +729,7 @@ func (c *Client) CommentPullRequest(ctx context.Context, projectKey, repoSlug st
 		body["parent"] = map[string]int{"id": opts.ParentID}
 	}
 	if opts.File != "" {
-		body["anchor"] = commentDiffAnchor(opts)
+		body["anchor"] = commentDiffAnchor(opts, includeSpan)
 	}
 
 	req, err := c.http.NewRequest(ctx, "POST", fmt.Sprintf("/rest/api/1.0/projects/%s/repos/%s/pull-requests/%d/comments",
@@ -749,7 +750,7 @@ func (c *Client) CommentPullRequest(ctx context.Context, projectKey, repoSlug st
 	return verifyMultilineAnchor(created.ID, created.Anchor, opts.StartLine)
 }
 
-func commentDiffAnchor(opts CommentOptions) map[string]any {
+func commentDiffAnchor(opts CommentOptions, includeSpan bool) map[string]any {
 	anchor := map[string]any{"path": opts.File}
 	if opts.ToLine > 0 {
 		anchor["line"] = opts.ToLine
@@ -766,25 +767,43 @@ func commentDiffAnchor(opts CommentOptions) map[string]any {
 			"startLine":     opts.StartLine,
 			"startLineType": anchor["lineType"],
 		}
+		// DC 10.x validates the span on creation even though the OpenAPI
+		// schema marks it read-only. Send both bounds on the active side
+		// only; sending zero bounds for the other side is rejected.
+		if includeSpan {
+			switch {
+			case opts.FromLine > 0:
+				anchor["multilineSpan"] = map[string]int{
+					"srcSpanStart": opts.StartLine,
+					"srcSpanEnd":   opts.FromLine,
+				}
+			case opts.ToLine > 0:
+				anchor["multilineSpan"] = map[string]int{
+					"dstSpanStart": opts.StartLine,
+					"dstSpanEnd":   opts.ToLine,
+				}
+			}
+		}
 	}
 	return anchor
 }
 
-// requireMultilineComments fails before any write when a line range is
-// requested from a server older than Data Center 9.2, which would otherwise
-// ignore the range and create a single-line comment.
-func (c *Client) requireMultilineComments(ctx context.Context, opts CommentOptions) error {
+// multilineCommentNeedsSpan checks the server version before writing a range.
+// Before Data Center 9.2 the server can silently create a single-line comment.
+// Data Center 10 adds required span bounds to the schema; 10.2.2 validates
+// that span on write. Keep the existing marker-only wire shape on 9.x.
+func (c *Client) multilineCommentNeedsSpan(ctx context.Context, opts CommentOptions) (bool, error) {
 	if opts.StartLine <= 0 {
-		return nil
+		return false, nil
 	}
 	version, err := c.ServerVersion(ctx)
 	if err != nil {
-		return fmt.Errorf("check server version for multi-line comment: %w", err)
+		return false, fmt.Errorf("check server version for multi-line comment: %w", err)
 	}
 	if !versionAtLeast(version, 9, 2) {
-		return fmt.Errorf("multi-line comments (--start-line) need Bitbucket Data Center 9.2 or later; this server runs %s", version)
+		return false, fmt.Errorf("multi-line comments (--start-line) need Bitbucket Data Center 9.2 or later; this server runs %s", version)
 	}
-	return nil
+	return versionAtLeast(version, 10, 0), nil
 }
 
 // verifyMultilineAnchor reports a created comment whose anchor came back
