@@ -6,6 +6,11 @@ All notable changes to this project will be documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+- Preserve inline comment and task ranges on Bitbucket Data Center 10 by
+  sending the complete span for the selected side of the diff
+  ([#427](https://github.com/avivsinai/bitbucket-cli/issues/427)).
+
 ## [0.42.1] - 2026-12-07
 ### Changed
 - `bkt mcp` uses the MCP Go SDK 1.9.0

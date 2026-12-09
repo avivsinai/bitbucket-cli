@@ -109,11 +109,12 @@ func (c *Client) CreateInlinePullRequestTask(ctx context.Context, projectKey, re
 	if opts.ParentID != 0 || opts.Pending {
 		return nil, fmt.Errorf("inline tasks do not support a parent or pending state")
 	}
-	if err := c.requireMultilineComments(ctx, opts); err != nil {
+	includeSpan, err := c.multilineCommentNeedsSpan(ctx, opts)
+	if err != nil {
 		return nil, err
 	}
 	ctx = httpx.WithoutRetries(httpx.WithoutRedirects(ctx))
-	return c.createPullRequestTask(ctx, projectKey, repoSlug, prID, opts.Text, commentDiffAnchor(opts), opts.StartLine)
+	return c.createPullRequestTask(ctx, projectKey, repoSlug, prID, opts.Text, commentDiffAnchor(opts, includeSpan), opts.StartLine)
 }
 
 func (c *Client) createPullRequestTask(ctx context.Context, projectKey, repoSlug string, prID int, text string, anchor map[string]any, startLine int) (*PullRequestTask, error) {
