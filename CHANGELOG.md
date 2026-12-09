@@ -6,10 +6,12 @@ All notable changes to this project will be documented here. The format follows
 
 ## [Unreleased]
 
+## [0.42.2] - 2026-12-09
 ### Fixed
 - Preserve inline comment and task ranges on Bitbucket Data Center 10 by
   sending the complete span for the selected side of the diff
   ([#427](https://github.com/avivsinai/bitbucket-cli/issues/427)).
+
 
 ## [0.42.1] - 2026-12-07
 ### Changed
@@ -1087,7 +1089,8 @@ All notable changes to this project will be documented here. The format follows
 ## [0.1.0] - 2025-10-26
 - Initial public release of `bkt`.
 
-[Unreleased]: https://github.com/avivsinai/bitbucket-cli/compare/v0.42.1...HEAD
+[Unreleased]: https://github.com/avivsinai/bitbucket-cli/compare/v0.42.2...HEAD
+[0.42.2]: https://github.com/avivsinai/bitbucket-cli/compare/v0.42.1...v0.42.2
 [0.42.1]: https://github.com/avivsinai/bitbucket-cli/compare/v0.42.0...v0.42.1
 [0.42.0]: https://github.com/avivsinai/bitbucket-cli/compare/v0.41.1...v0.42.0
 [0.41.1]: https://github.com/avivsinai/bitbucket-cli/compare/v0.41.0...v0.41.1
