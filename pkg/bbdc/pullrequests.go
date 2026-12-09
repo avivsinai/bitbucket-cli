@@ -702,8 +702,9 @@ type CommentOptions struct {
 	File     string
 	FromLine int
 	ToLine   int
-	// StartLine, when set, makes the comment span StartLine through
-	// FromLine or ToLine on the same side of the diff (Data Center 9.2+).
+	// StartLine, when positive, starts a range ending at FromLine or ToLine
+	// on the same side of the diff (Data Center 9.2+). It must precede the
+	// end line. Zero leaves the range unset.
 	StartLine int
 	Pending   bool
 }
@@ -715,6 +716,9 @@ type CommentOptions struct {
 func (c *Client) CommentPullRequest(ctx context.Context, projectKey, repoSlug string, prID int, opts CommentOptions) error {
 	if strings.TrimSpace(opts.Text) == "" {
 		return fmt.Errorf("comment text is required")
+	}
+	if !validCommentStartLine(opts) {
+		return fmt.Errorf("inline comment start line must be positive and before the end line")
 	}
 	includeSpan, err := c.multilineCommentNeedsSpan(ctx, opts)
 	if err != nil {
@@ -748,6 +752,15 @@ func (c *Client) CommentPullRequest(ctx context.Context, projectKey, repoSlug st
 		return err
 	}
 	return verifyMultilineAnchor(created.ID, created.Anchor, opts.StartLine)
+}
+
+func validCommentStartLine(opts CommentOptions) bool {
+	// Match commentDiffAnchor's source precedence if both lines are set.
+	endLine := opts.ToLine
+	if opts.FromLine > 0 {
+		endLine = opts.FromLine
+	}
+	return opts.StartLine == 0 || (opts.StartLine > 0 && opts.StartLine < endLine)
 }
 
 func commentDiffAnchor(opts CommentOptions, includeSpan bool) map[string]any {

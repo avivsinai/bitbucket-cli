@@ -133,3 +133,45 @@ func TestCreatePullRequestRangeUsesDataCenterSpan(t *testing.T) {
 		}
 	}
 }
+
+func TestCreatePullRequestRangeRejectsInvalidStartBeforeHTTP(t *testing.T) {
+	const rangeError = "start line must be positive and before the end line"
+	for _, tc := range []struct {
+		name            string
+		start, from, to int
+		taskError       string
+	}{
+		{name: "descending destination", start: 10, to: 5, taskError: rangeError},
+		{name: "descending source", start: 10, from: 5, taskError: rangeError},
+		{name: "equal destination", start: 5, to: 5, taskError: rangeError},
+		{name: "equal source", start: 5, from: 5, taskError: rangeError},
+		{name: "negative start", start: -1, to: 5, taskError: rangeError},
+		{
+			name: "source takes precedence", start: 10, from: 5, to: 15,
+			taskError: "inline task requires a file and exactly one positive diff line",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var requests atomic.Int32
+			client := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				requests.Add(1)
+				t.Errorf("unexpected request: %s %s", r.Method, r.URL.Path)
+				w.WriteHeader(http.StatusBadRequest)
+			}))
+			ctx := context.Background()
+			opts := bbdc.CommentOptions{
+				Text: "check this change", File: "main.go",
+				StartLine: tc.start, FromLine: tc.from, ToLine: tc.to,
+			}
+			if err := client.CommentPullRequest(ctx, "PROJ", "repo", 42, opts); err == nil || !strings.Contains(err.Error(), rangeError) {
+				t.Errorf("create comment = %v, want %q", err, rangeError)
+			}
+			if _, err := client.CreateInlinePullRequestTask(ctx, "PROJ", "repo", 42, opts); err == nil || !strings.Contains(err.Error(), tc.taskError) {
+				t.Errorf("create task = %v, want %q", err, tc.taskError)
+			}
+			if got := requests.Load(); got != 0 {
+				t.Errorf("HTTP requests = %d, want 0", got)
+			}
+		})
+	}
+}
