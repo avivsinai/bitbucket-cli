@@ -15,7 +15,8 @@ type AutoMergeSettings struct {
 	Enabled       bool   `json:"enabled"`
 	StrategyID    string `json:"strategyId,omitempty"`
 	CommitMessage string `json:"commitMessage,omitempty"`
-	CloseSource   bool   `json:"closeSourceBranch"`
+	// Deprecated: Data Center auto-merge has no close-source option; ignored.
+	CloseSource bool `json:"-"`
 }
 
 // GetAutoMerge retrieves auto-merge settings for a pull request.

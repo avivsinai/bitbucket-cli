@@ -168,7 +168,8 @@ merged automatically when all preconditions are satisfied. You can optionally
 specify a merge strategy and a custom merge commit message.
 
 If every merge check already passes, Data Center merges the pull request at
-once instead of waiting.
+once instead of waiting. If auto-merge is already requested, Data Center keeps
+the existing request and its message.
 
 ### Usage
 

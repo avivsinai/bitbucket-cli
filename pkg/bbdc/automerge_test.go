@@ -23,6 +23,13 @@ func TestGetAutoMergeReadsDataCenterRequest(t *testing.T) {
 	if !got.Enabled || got.StrategyID != "squash" || got.CommitMessage != "Pull request #88: feat" {
 		t.Fatalf("got %+v, want enabled with strategy and message", got)
 	}
+	out, err := json.Marshal(got)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	if strings.Contains(string(out), "closeSourceBranch") {
+		t.Fatalf("json = %s, want no closeSourceBranch", out)
+	}
 }
 
 func TestGetAutoMergeNotRequested(t *testing.T) {
