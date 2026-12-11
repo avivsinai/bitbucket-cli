@@ -54,8 +54,15 @@ func (c *Client) GetAutoMerge(ctx context.Context, projectKey, repoSlug string, 
 	return &AutoMergeSettings{Enabled: true, StrategyID: body.StrategyID, CommitMessage: body.Message}, nil
 }
 
-// EnableAutoMerge requests auto-merge; DC merges at once when every check already passes.
-func (c *Client) EnableAutoMerge(ctx context.Context, projectKey, repoSlug string, prID int, settings AutoMergeSettings) (*PullRequest, error) {
+// EnableAutoMerge requests auto-merge for the pull request. See RequestAutoMerge.
+func (c *Client) EnableAutoMerge(ctx context.Context, projectKey, repoSlug string, prID int, settings AutoMergeSettings) error {
+	_, err := c.RequestAutoMerge(ctx, projectKey, repoSlug, prID, settings)
+	return err
+}
+
+// RequestAutoMerge requests auto-merge and returns the pull request. DC merges
+// at once when every check already passes, so the state may be MERGED.
+func (c *Client) RequestAutoMerge(ctx context.Context, projectKey, repoSlug string, prID int, settings AutoMergeSettings) (*PullRequest, error) {
 	if projectKey == "" || repoSlug == "" {
 		return nil, fmt.Errorf("project key and repository slug are required")
 	}

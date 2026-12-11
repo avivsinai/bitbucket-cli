@@ -166,7 +166,7 @@ func runAutoMergeEnable(cmd *cobra.Command, f *cmdutil.Factory, opts *autoMergeO
 		CloseSource:   opts.CloseSource,
 	}
 
-	pr, err := client.EnableAutoMerge(ctx, projectKey, repoSlug, opts.ID, settings)
+	pr, err := client.RequestAutoMerge(ctx, projectKey, repoSlug, opts.ID, settings)
 	if err != nil {
 		return err
 	}

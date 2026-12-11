@@ -63,35 +63,64 @@ func TestGetAutoMergeMissingPullRequest(t *testing.T) {
 	}
 }
 
-func TestEnableAutoMergePostsMergeWithAutoMerge(t *testing.T) {
-	var body map[string]any
+func TestRequestAutoMergePostsMergeWithAutoMerge(t *testing.T) {
+	tests := []struct {
+		name  string
+		state string
+	}{
+		{"queued", "OPEN"},
+		{"merged at once", "MERGED"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var body map[string]any
+			client := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				switch {
+				case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/pull-requests/99"):
+					_, _ = w.Write([]byte(`{"id":99,"version":3,"state":"OPEN"}`))
+				case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/pull-requests/99/merge"):
+					if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+						t.Errorf("decode body: %v", err)
+					}
+					_, _ = w.Write([]byte(`{"id":99,"version":4,"state":"` + tt.state + `"}`))
+				default:
+					t.Errorf("unexpected %s %s", r.Method, r.URL.Path)
+					w.WriteHeader(http.StatusInternalServerError)
+				}
+			}))
+
+			pr, err := client.RequestAutoMerge(context.Background(), "PROJ", "repo", 99, bbdc.AutoMergeSettings{StrategyID: "squash"})
+			if err != nil {
+				t.Fatalf("RequestAutoMerge: %v", err)
+			}
+			if body["autoMerge"] != true || body["version"] != float64(3) || body["strategyId"] != "squash" {
+				t.Fatalf("body = %v, want autoMerge, version 3 and strategyId", body)
+			}
+			if _, ok := body["message"]; ok {
+				t.Fatalf("body = %v, want no message when none is set", body)
+			}
+			if pr.State != tt.state {
+				t.Fatalf("state = %q, want %q", pr.State, tt.state)
+			}
+		})
+	}
+}
+
+func TestEnableAutoMergeKeepsErrorOnlySignature(t *testing.T) {
+	var posted bool
 	client := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		switch {
-		case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/pull-requests/99"):
-			_, _ = w.Write([]byte(`{"id":99,"version":3,"state":"OPEN"}`))
-		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/pull-requests/99/merge"):
-			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-				t.Errorf("decode body: %v", err)
-			}
-			_, _ = w.Write([]byte(`{"id":99,"version":3,"state":"OPEN"}`))
-		default:
-			t.Errorf("unexpected %s %s", r.Method, r.URL.Path)
-			w.WriteHeader(http.StatusInternalServerError)
+		if r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/pull-requests/99/merge") {
+			posted = true
 		}
+		_, _ = w.Write([]byte(`{"id":99,"version":3,"state":"OPEN"}`))
 	}))
 
-	pr, err := client.EnableAutoMerge(context.Background(), "PROJ", "repo", 99, bbdc.AutoMergeSettings{StrategyID: "squash"})
-	if err != nil {
+	if err := client.EnableAutoMerge(context.Background(), "PROJ", "repo", 99, bbdc.AutoMergeSettings{}); err != nil {
 		t.Fatalf("EnableAutoMerge: %v", err)
 	}
-	if body["autoMerge"] != true || body["version"] != float64(3) || body["strategyId"] != "squash" {
-		t.Fatalf("body = %v, want autoMerge, version 3 and strategyId", body)
-	}
-	if _, ok := body["message"]; ok {
-		t.Fatalf("body = %v, want no message when none is set", body)
-	}
-	if pr.State != "OPEN" {
-		t.Fatalf("state = %q, want OPEN", pr.State)
+	if !posted {
+		t.Fatal("EnableAutoMerge did not post to /merge")
 	}
 }
