@@ -5,6 +5,13 @@ All notable changes to this project will be documented here. The format follows
 [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
+### Fixed
+- `bkt pr auto-merge` on Data Center: `enable` failed with 405 because it sent
+  a `PUT` the server does not accept, and `status` always reported "disabled"
+  (or `404` when nothing was requested). `enable` now posts a merge with
+  `autoMerge: true`, which merges at once when every check already passes,
+  and `status` reads the server's auto-merge request. `--close-source` is
+  deprecated and ignored: Data Center has no such auto-merge option.
 
 ## [0.42.2] - 2026-12-09
 ### Fixed

@@ -54,16 +54,15 @@ func newAutoMergeEnableCmd(f *cmdutil.Factory) *cobra.Command {
 		Short: "Enable auto-merge for a pull request (DC only)",
 		Long: `Enable auto-merge for a pull request on Data Center. The pull request will be
 merged automatically when all preconditions are satisfied. You can optionally
-specify a merge strategy, a custom merge commit message, and whether the
-source branch should be closed after merge.`,
+specify a merge strategy and a custom merge commit message.
+
+If every merge check already passes, Data Center merges the pull request at
+once instead of waiting.`,
 		Example: `  # Enable auto-merge with defaults
   bkt pr auto-merge enable 42
 
   # Enable with a specific merge strategy and message
-  bkt pr auto-merge enable 42 --strategy squash --message "Squash merge feature X"
-
-  # Enable but keep the source branch
-  bkt pr auto-merge enable 42 --close-source=false`,
+  bkt pr auto-merge enable 42 --strategy squash --message "Squash merge feature X"`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			id, err := strconv.Atoi(args[0])
@@ -80,6 +79,7 @@ source branch should be closed after merge.`,
 	cmd.Flags().StringVar(&opts.Strategy, "strategy", "", "Merge strategy ID (leave empty for default)")
 	cmd.Flags().StringVar(&opts.Message, "message", "", "Custom merge commit message")
 	cmd.Flags().BoolVar(&opts.CloseSource, "close-source", opts.CloseSource, "Close source branch when auto-merge completes")
+	_ = cmd.Flags().MarkDeprecated("close-source", "Data Center has no such auto-merge option; it is ignored")
 
 	return cmd
 }
@@ -112,7 +112,7 @@ func newAutoMergeStatusCmd(f *cmdutil.Factory) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "status <id>",
 		Short: "Show auto-merge configuration (DC only)",
-		Long:  `Show the current auto-merge configuration for a pull request on Data Center, including whether it is enabled, the merge strategy, commit message, and close-source-branch setting.`,
+		Long:  `Show the current auto-merge configuration for a pull request on Data Center, including whether it is enabled, the merge strategy, and commit message.`,
 		Example: `  # Check auto-merge status
   bkt pr auto-merge status 42`,
 		Args: cobra.ExactArgs(1),
@@ -165,14 +165,17 @@ func runAutoMergeEnable(cmd *cobra.Command, f *cmdutil.Factory, opts *autoMergeO
 		CloseSource:   opts.CloseSource,
 	}
 
-	if err := client.EnableAutoMerge(ctx, projectKey, repoSlug, opts.ID, settings); err != nil {
+	pr, err := client.EnableAutoMerge(ctx, projectKey, repoSlug, opts.ID, settings)
+	if err != nil {
 		return err
 	}
 
-	if _, err := fmt.Fprintf(ios.Out, "✓ Auto-merge enabled for pull request #%d\n", opts.ID); err != nil {
-		return err
+	msg := "✓ Auto-merge enabled for pull request #%d\n"
+	if pr.State == "MERGED" {
+		msg = "✓ Pull request #%d merged at once: its checks already pass\n"
 	}
-	return nil
+	_, err = fmt.Fprintf(ios.Out, msg, opts.ID)
+	return err
 }
 
 func runAutoMergeDisable(cmd *cobra.Command, f *cmdutil.Factory, opts *autoMergeOptions) error {
@@ -258,16 +261,17 @@ func runAutoMergeStatus(cmd *cobra.Command, f *cmdutil.Factory, opts *autoMergeO
 			_, err := fmt.Fprintf(ios.Out, "Auto-merge disabled for pull request #%d\n", opts.ID)
 			return err
 		}
-		if _, err := fmt.Fprintf(ios.Out, "Auto-merge enabled using strategy %s\n", settings.StrategyID); err != nil {
+		line := "Auto-merge enabled\n"
+		if settings.StrategyID != "" {
+			line = fmt.Sprintf("Auto-merge enabled using strategy %s\n", settings.StrategyID)
+		}
+		if _, err := fmt.Fprint(ios.Out, line); err != nil {
 			return err
 		}
 		if settings.CommitMessage != "" {
 			if _, err := fmt.Fprintf(ios.Out, "Message: %s\n", settings.CommitMessage); err != nil {
 				return err
 			}
-		}
-		if _, err := fmt.Fprintf(ios.Out, "Close source branch: %t\n", settings.CloseSource); err != nil {
-			return err
 		}
 		return nil
 	})
