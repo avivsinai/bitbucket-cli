@@ -163,7 +163,6 @@ func runAutoMergeEnable(cmd *cobra.Command, f *cmdutil.Factory, opts *autoMergeO
 	settings := bbdc.AutoMergeSettings{
 		StrategyID:    opts.Strategy,
 		CommitMessage: opts.Message,
-		CloseSource:   opts.CloseSource,
 	}
 
 	pr, err := client.RequestAutoMerge(ctx, projectKey, repoSlug, opts.ID, settings)
