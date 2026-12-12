@@ -6,6 +6,11 @@ All notable changes to this project will be documented here. The format follows
 
 ## [Unreleased]
 
+## [0.42.3] - 2026-12-12
+### Fixed
+- Validate inline comment range bounds in the Bitbucket Data Center Go client before sending the request ([#441](https://github.com/avivsinai/bitbucket-cli/pull/441)).
+
+
 ## [0.42.2] - 2026-12-09
 ### Fixed
 - Preserve inline comment and task ranges on Bitbucket Data Center 10 by
@@ -1089,7 +1094,8 @@ All notable changes to this project will be documented here. The format follows
 ## [0.1.0] - 2025-10-26
 - Initial public release of `bkt`.
 
-[Unreleased]: https://github.com/avivsinai/bitbucket-cli/compare/v0.42.2...HEAD
+[Unreleased]: https://github.com/avivsinai/bitbucket-cli/compare/v0.42.3...HEAD
+[0.42.3]: https://github.com/avivsinai/bitbucket-cli/compare/v0.42.2...v0.42.3
 [0.42.2]: https://github.com/avivsinai/bitbucket-cli/compare/v0.42.1...v0.42.2
 [0.42.1]: https://github.com/avivsinai/bitbucket-cli/compare/v0.42.0...v0.42.1
 [0.42.0]: https://github.com/avivsinai/bitbucket-cli/compare/v0.41.1...v0.42.0
