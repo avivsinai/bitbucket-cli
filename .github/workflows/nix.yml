@@ -14,48 +14,6 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  update-dependabot-vendor-hash:
-    if: github.event_name == 'pull_request' && github.actor == 'dependabot[bot]'
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ github.head_ref }}
-
-      - uses: nixbuild/nix-quick-install-action@e0ea8f6061c766e5c1d927cea8be769a1c5108a9 # v36
-
-      - name: Compute the module vendor hash
-        run: |
-          set +e
-          output="$(nix build .#default --print-build-logs 2>&1)"
-          status=$?
-          set -e
-          if [ "$status" -eq 0 ]; then
-            echo "The pinned vendorHash is already current."
-            exit 0
-          fi
-          printf '%s\n' "$output"
-          hash="$(printf '%s\n' "$output" | sed -n 's/^ *got: *\(sha256-.*=\)$/\1/p' | head -n 1)"
-          if [ -z "$hash" ]; then
-            echo "Nix failed without reporting a replacement vendorHash." >&2
-            exit "$status"
-          fi
-          echo "hash=$hash" >> "$GITHUB_ENV"
-
-      - name: Commit an updated vendorHash
-        if: env.hash != ''
-        run: |
-          sed -i -E "0,/vendorHash = \"sha256-[^\"]+\";/s//vendorHash = \"${hash}\";/" flake.nix
-          git diff --exit-code -- go.mod go.sum
-          git config user.name github-actions[bot]
-          git config user.email 41898282+github-actions[bot]@users.noreply.github.com
-          git add flake.nix
-          git commit -m "build(nix): update Dependabot vendorHash"
-          git push origin "HEAD:${{ github.head_ref }}"
-
   build:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
@@ -65,14 +23,53 @@ jobs:
         os: [ ubuntu-latest, macos-latest ]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - uses: nixbuild/nix-quick-install-action@e0ea8f6061c766e5c1d927cea8be769a1c5108a9 # v36
 
       - name: Check flake
         run: nix flake check --no-build
 
-      - name: Build bkt
-        run: nix build .#default --print-build-logs
+      - name: Build bkt and report a Dependabot vendorHash hint
+        env:
+          GH_ACTOR: ${{ github.actor }}
+        run: |
+          set -uo pipefail
+          log="$(mktemp)"
+          nix build .#default --print-build-logs > "$log" 2>&1
+          status=$?
+          if [ "$status" -eq 0 ]; then
+            ./result/bin/bkt --version
+            exit 0
+          fi
+          if [ "$GH_ACTOR" != "dependabot[bot]" ]; then
+            exit "$status"
+          fi
+          python3 - "$log" "$GITHUB_STEP_SUMMARY" <<'PY'
+          import base64
+          import hashlib
+          import pathlib
+          import re
+          import sys
 
-      - name: Smoke test binary
-        run: ./result/bin/bkt --version
+          log = pathlib.Path(sys.argv[1]).read_text(errors="replace")
+          pattern = re.compile(
+              r"^error: hash mismatch in fixed-output derivation '[^']*-go-modules\.drv':$\n"
+              r"^\s+specified: sha256-[A-Za-z0-9+/]{43}=$\n"
+              r"^\s+got:\s+(sha256-[A-Za-z0-9+/]{43}=)$",
+              re.MULTILINE,
+          )
+          matches = pattern.findall(log)
+          if len(matches) != 1:
+              raise SystemExit("Expected one anchored bkt-go-modules vendorHash mismatch.")
+          new_hash = matches[0]
+          decoded = base64.b64decode(new_hash.removeprefix("sha256-"), validate=True)
+          if len(decoded) != hashlib.sha256().digest_size:
+              raise SystemExit("Invalid SHA256 vendorHash.")
+          message = f"Update flake.nix vendorHash to {new_hash}"
+          print(f"::error::{message}")
+          with open(sys.argv[2], "a") as summary:
+              summary.write(message + "\n")
+          PY
+          exit "$status"
