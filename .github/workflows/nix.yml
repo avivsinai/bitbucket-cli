@@ -14,6 +14,48 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  update-dependabot-vendor-hash:
+    if: github.event_name == 'pull_request' && github.actor == 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.head_ref }}
+
+      - uses: nixbuild/nix-quick-install-action@e0ea8f6061c766e5c1d927cea8be769a1c5108a9 # v36
+
+      - name: Compute the module vendor hash
+        run: |
+          set +e
+          output="$(nix build .#default --print-build-logs 2>&1)"
+          status=$?
+          set -e
+          if [ "$status" -eq 0 ]; then
+            echo "The pinned vendorHash is already current."
+            exit 0
+          fi
+          printf '%s\n' "$output"
+          hash="$(printf '%s\n' "$output" | sed -n 's/^ *got: *\(sha256-.*=\)$/\1/p' | head -n 1)"
+          if [ -z "$hash" ]; then
+            echo "Nix failed without reporting a replacement vendorHash." >&2
+            exit "$status"
+          fi
+          echo "hash=$hash" >> "$GITHUB_ENV"
+
+      - name: Commit an updated vendorHash
+        if: env.hash != ''
+        run: |
+          sed -i -E "0,/vendorHash = \"sha256-[^\"]+\";/s//vendorHash = \"${hash}\";/" flake.nix
+          git diff --exit-code -- go.mod go.sum
+          git config user.name github-actions[bot]
+          git config user.email 41898282+github-actions[bot]@users.noreply.github.com
+          git add flake.nix
+          git commit -m "build(nix): update Dependabot vendorHash"
+          git push origin "HEAD:${{ github.head_ref }}"
+
   build:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
