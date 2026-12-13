@@ -20,9 +20,9 @@ func TestMergeAcceptedResponse(t *testing.T) {
 	const mergePath = "/2.0/repositories/ws/repo/pullrequests/1/merge"
 	const taskPath = mergePath + "/task-status/task-123"
 	tests := []struct {
-		name, body, location string
-		status               int
-		wantPoll, wantError  bool
+		name, body, location            string
+		status                          int
+		wantPoll, wantError, wantQueued bool
 	}{
 		{name: "completed object", status: 200, body: `{"id":1,"state":"MERGED"}`},
 		{name: "completed empty", status: 200},
@@ -32,6 +32,7 @@ func TestMergeAcceptedResponse(t *testing.T) {
 		{name: "synchronous empty object", status: 200, body: `{}`, wantError: true},
 		{name: "synchronous wrong PR", status: 200, body: `{"id":2,"state":"MERGED"}`, wantError: true},
 		{name: "synchronous open PR", status: 200, body: `{"id":1,"state":"OPEN"}`, wantError: true},
+		{name: "string URL", status: 202, body: `"` + taskPath + `"`, wantPoll: true},
 		{name: "legacy task", status: 202, body: `{"task_id":"task-123"}`, wantPoll: true},
 		{name: "absolute string", status: 202, body: `""`, location: "absolute", wantPoll: true},
 		{name: "relative empty", status: 202, location: "merge/task-status/task-123", wantPoll: true},
@@ -40,7 +41,7 @@ func TestMergeAcceptedResponse(t *testing.T) {
 		{name: "header precedes body", status: 202, body: `{"task_id":"wrong"}`, location: taskPath, wantPoll: true},
 		{name: "header ignores malformed body", status: 202, body: `unavailable`, location: taskPath, wantPoll: true},
 		{name: "untracked empty", status: 202, wantError: true},
-		{name: "untracked string", status: 202, body: `""`, wantError: true},
+		{name: "untracked string", status: 202, body: `""`, wantQueued: true},
 		{name: "untracked null", status: 202, body: `null`, wantError: true},
 		{name: "untracked object", status: 202, body: `{}`, wantError: true},
 		{name: "untracked malformed", status: 202, body: `{`, wantError: true},
@@ -87,7 +88,11 @@ func TestMergeAcceptedResponse(t *testing.T) {
 				t.Fatal(err)
 			}
 			err = client.MergePullRequest(context.Background(), "ws", "repo", 1, "", "", false)
-			if tt.wantError {
+			if tt.wantQueued {
+				if !errors.Is(err, bbcloud.ErrMergeQueued) {
+					t.Fatalf("expected queued, got %v", err)
+				}
+			} else if tt.wantError {
 				if err == nil || !strings.Contains(err.Error(), fmt.Sprintf("HTTP %d", tt.status)) || !strings.Contains(err.Error(), "completion is unknown") {
 					t.Fatalf("error = %v, want unknown completion for HTTP %d", err, tt.status)
 				}
