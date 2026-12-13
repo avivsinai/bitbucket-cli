@@ -5,13 +5,14 @@ All notable changes to this project will be documented here. The format follows
 [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
-
-## [0.42.4] - 2026-12-13
 ### Fixed
 - `bkt pr merge` on Cloud now reports a queued merge and exits 0 when
   Bitbucket returns HTTP 202 with an empty JSON string and no `Location`
   header. This fixes the decode error in #398. The CLI also polls task URLs
   returned as JSON strings.
+
+## [0.42.4] - 2026-12-13
+### Fixed
 - `bkt pr auto-merge` on Data Center: `enable` failed with 405 because it sent
   a `PUT` the server does not accept, and `status` always reported "disabled"
   (or `404` when nothing was requested). `enable` now posts a merge with
