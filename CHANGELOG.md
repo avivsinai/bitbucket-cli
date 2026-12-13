@@ -5,11 +5,14 @@ All notable changes to this project will be documented here. The format follows
 [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
+
+## [0.42.5] - 2026-12-13
 ### Fixed
 - `bkt pr merge` on Cloud now reports a queued merge and exits 0 when
   Bitbucket returns HTTP 202 with an empty JSON string and no `Location`
   header. This fixes the decode error in #398. The CLI also polls task URLs
   returned as JSON strings.
+
 
 ## [0.42.4] - 2026-12-13
 ### Fixed
@@ -1109,7 +1112,8 @@ All notable changes to this project will be documented here. The format follows
 ## [0.1.0] - 2025-10-26
 - Initial public release of `bkt`.
 
-[Unreleased]: https://github.com/avivsinai/bitbucket-cli/compare/v0.42.4...HEAD
+[Unreleased]: https://github.com/avivsinai/bitbucket-cli/compare/v0.42.5...HEAD
+[0.42.5]: https://github.com/avivsinai/bitbucket-cli/compare/v0.42.4...v0.42.5
 [0.42.4]: https://github.com/avivsinai/bitbucket-cli/compare/v0.42.3...v0.42.4
 [0.42.3]: https://github.com/avivsinai/bitbucket-cli/compare/v0.42.2...v0.42.3
 [0.42.2]: https://github.com/avivsinai/bitbucket-cli/compare/v0.42.1...v0.42.2
