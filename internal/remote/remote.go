@@ -291,7 +291,11 @@ func lookupSSHHostname(host string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("ssh -G %s: %w", host, err)
 	}
-	for _, line := range strings.Split(string(out), "\n") {
+	return parseSSHHostname(host, string(out))
+}
+
+func parseSSHHostname(host, output string) (string, error) {
+	for _, line := range strings.Split(output, "\n") {
 		if name, ok := strings.CutPrefix(strings.TrimSpace(line), "hostname "); ok {
 			return strings.TrimSpace(name), nil
 		}
