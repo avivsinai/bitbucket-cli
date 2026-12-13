@@ -132,7 +132,7 @@ func formatErrorCodes(codes []mcpserver.ErrorCode) string {
 }
 
 func writeSchema(file io.Writer, title string, schema json.RawMessage) error {
-	formatted := make([]byte, 0, len(schema)+64)
+	formatted := make([]byte, 0, len(schema))
 	formatted = append(formatted, []byte("##### "+title+"\n\n```json\n")...)
 	var indented bytes.Buffer
 	if err := json.Indent(&indented, schema, "", "  "); err != nil {
