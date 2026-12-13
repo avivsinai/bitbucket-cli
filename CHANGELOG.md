@@ -5,6 +5,8 @@ All notable changes to this project will be documented here. The format follows
 [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
+
+## [0.42.4] - 2026-12-13
 ### Fixed
 - `bkt pr auto-merge` on Data Center: `enable` failed with 405 because it sent
   a `PUT` the server does not accept, and `status` always reported "disabled"
@@ -12,6 +14,7 @@ All notable changes to this project will be documented here. The format follows
   `autoMerge: true`, which merges at once when every check already passes,
   and `status` reads the server's auto-merge request. `--close-source` is
   deprecated and ignored: Data Center has no such auto-merge option.
+
 
 ## [0.42.3] - 2026-12-12
 ### Fixed
@@ -1101,7 +1104,8 @@ All notable changes to this project will be documented here. The format follows
 ## [0.1.0] - 2025-10-26
 - Initial public release of `bkt`.
 
-[Unreleased]: https://github.com/avivsinai/bitbucket-cli/compare/v0.42.3...HEAD
+[Unreleased]: https://github.com/avivsinai/bitbucket-cli/compare/v0.42.4...HEAD
+[0.42.4]: https://github.com/avivsinai/bitbucket-cli/compare/v0.42.3...v0.42.4
 [0.42.3]: https://github.com/avivsinai/bitbucket-cli/compare/v0.42.2...v0.42.3
 [0.42.2]: https://github.com/avivsinai/bitbucket-cli/compare/v0.42.1...v0.42.2
 [0.42.1]: https://github.com/avivsinai/bitbucket-cli/compare/v0.42.0...v0.42.1
