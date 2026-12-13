@@ -88,15 +88,16 @@ func TestMergeAcceptedResponse(t *testing.T) {
 				t.Fatal(err)
 			}
 			err = client.MergePullRequest(context.Background(), "ws", "repo", 1, "", "", false)
-			if tt.wantQueued {
+			switch {
+			case tt.wantQueued:
 				if !errors.Is(err, bbcloud.ErrMergeQueued) {
 					t.Fatalf("expected queued, got %v", err)
 				}
-			} else if tt.wantError {
+			case tt.wantError:
 				if err == nil || !strings.Contains(err.Error(), fmt.Sprintf("HTTP %d", tt.status)) || !strings.Contains(err.Error(), "completion is unknown") {
 					t.Fatalf("error = %v, want unknown completion for HTTP %d", err, tt.status)
 				}
-			} else if err != nil {
+			case err != nil:
 				t.Fatal(err)
 			}
 			wantPolls := 0
