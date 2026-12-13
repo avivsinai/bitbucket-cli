@@ -23,14 +23,62 @@ jobs:
         os: [ ubuntu-latest, macos-latest ]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - uses: nixbuild/nix-quick-install-action@e0ea8f6061c766e5c1d927cea8be769a1c5108a9 # v36
 
       - name: Check flake
         run: nix flake check --no-build
 
-      - name: Build bkt
-        run: nix build .#default --print-build-logs
+      - name: Build bkt and report a vendorHash hint
+        run: |
+          set -uo pipefail
+          log="$(mktemp)"
+          status=0
+          nix build .#default --print-build-logs > "$log" 2>&1 || status=$?
+          if [ "$status" -eq 0 ]; then
+            exit 0
+          fi
+          hint_status=0
+          python3 - "$log" "$GITHUB_STEP_SUMMARY" <<'PY' || hint_status=$?
+          import base64
+          import hashlib
+          import pathlib
+          import re
+          import sys
+
+          log = pathlib.Path(sys.argv[1]).read_text(errors="replace")
+          pattern = re.compile(
+              r"^error: hash mismatch in fixed-output derivation '/nix/store/[a-z0-9]{32}-bkt-[^/']+-go-modules\.drv':$\n"
+              r"^\s+specified: sha256-[A-Za-z0-9+/]{43}=$\n"
+              r"^\s+got:\s+(sha256-[A-Za-z0-9+/]{43}=)$",
+              re.MULTILINE,
+          )
+          matches = pattern.findall(log)
+          if len(matches) != 1:
+              raise SystemExit(1)
+          new_hash = matches[0]
+          decoded = base64.b64decode(new_hash.removeprefix("sha256-"), validate=True)
+          if len(decoded) != hashlib.sha256().digest_size:
+              raise SystemExit("Invalid SHA256 vendorHash.")
+          message = f"Update flake.nix vendorHash to {new_hash}"
+          print(f"::error::{message}")
+          with open(sys.argv[2], "a") as summary:
+              summary.write(message + "\n")
+          PY
+          if [ "$hint_status" -ne 0 ]; then
+            python3 - "$log" <<'PY'
+          import pathlib
+          import re
+          import sys
+          for line in pathlib.Path(sys.argv[1]).read_text(errors="replace").splitlines():
+              if line.startswith(("error:", "warning:")):
+                  print(re.sub(r"::[a-z-]+(?: [^:]*)?::", "[workflow command removed]", line))
+          PY
+          fi
+          exit "$status"
 
       - name: Smoke test binary
+        if: success()
         run: ./result/bin/bkt --version
