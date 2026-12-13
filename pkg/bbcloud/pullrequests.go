@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -704,6 +705,9 @@ type mergeTaskStatus struct {
 	} `json:"error,omitempty"`
 }
 
+// ErrMergeQueued means Bitbucket accepted the merge without a task to poll.
+var ErrMergeQueued = errors.New("merge queued, completion is unknown")
+
 // MergePullRequest merges the given pull request.
 // A 202 response is accepted work, not a completed merge. Poll its Location
 // (or a legacy task_id body) until completion before reporting success.
@@ -763,13 +767,20 @@ func (c *Client) MergePullRequest(ctx context.Context, workspace, repoSlug strin
 	}
 
 	var taskID string
+	payload := bytes.TrimSpace(raw.Bytes())
 	if location := response.Header.Get("Location"); location != "" {
 		taskID, err = c.mergeTaskFromLocation(ctx, req.URL, location)
+	} else if len(payload) > 0 && payload[0] == '"' {
+		var ref string
+		if err = json.Unmarshal(payload, &ref); err == nil {
+			if ref == "" {
+				return ErrMergeQueued
+			}
+			taskID, err = c.mergeTaskFromLocation(ctx, req.URL, ref)
+		}
 	} else {
 		var result mergeTaskStatus
-		if len(bytes.TrimSpace(raw.Bytes())) > 0 {
-			err = json.Unmarshal(raw.Bytes(), &result)
-		}
+		err = json.Unmarshal(payload, &result)
 		taskID = result.TaskID
 	}
 	if err != nil || !validMergeTaskID(taskID) {

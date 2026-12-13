@@ -2585,6 +2585,12 @@ func runMerge(cmd *cobra.Command, f *cmdutil.Factory, id int, opts *mergeOptions
 		defer cancel()
 
 		if err := client.MergePullRequest(ctx, workspace, repoSlug, id, opts.Message, opts.Strategy, opts.CloseSource); err != nil {
+			if errors.Is(err, bbcloud.ErrMergeQueued) {
+				return cmdutil.WriteOutput(cmd, ios.Out, map[string]any{"id": id, "state": "queued"}, func() error {
+					_, err := fmt.Fprintf(ios.Out, "Merge queued for pull request #%d. Bitbucket will finish it in the background. Run `bkt pr view %d` to check the state.\n", id, id)
+					return err
+				})
+			}
 			return err
 		}
 

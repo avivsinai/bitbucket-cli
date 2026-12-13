@@ -369,12 +369,29 @@ func TestPRMergeCloud(t *testing.T) {
 	}
 }
 
+func TestPRMergeCloudQueued(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusAccepted)
+		_, _ = io.WriteString(w, `""`)
+	}))
+	t.Cleanup(srv.Close)
+	out, _, err := runCLI(t, cloudConfig(srv.URL), "pr", "merge", "42")
+	if err != nil || !strings.HasPrefix(out, "Merge queued for pull request #42") {
+		t.Fatalf("output = %q, error = %v", out, err)
+	}
+	out, _, err = runCLI(t, cloudConfig(srv.URL), "pr", "merge", "42", "--json")
+	var result struct{ State string }
+	if err != nil || json.Unmarshal([]byte(out), &result) != nil || result.State != "queued" {
+		t.Fatalf("JSON = %q, error = %v", out, err)
+	}
+}
+
 func TestPRMergeCloudUnconfirmedDoesNotReportMerged(t *testing.T) {
 	for _, tt := range []struct {
 		name, body string
 		status     int
 	}{
-		{"accepted without task", `""`, http.StatusAccepted},
+		{"invalid task", `"merge/task-status/"`, http.StatusAccepted},
 		{"synchronous HTML", `<html>Sign in</html>`, http.StatusOK},
 		{"synchronous open PR", `{"id":42,"state":"OPEN"}`, http.StatusOK},
 	} {
