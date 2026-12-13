@@ -3,6 +3,7 @@ package secret
 import (
 	"bytes"
 	"errors"
+	"math"
 	"os"
 	"strings"
 	"testing"
@@ -85,6 +86,11 @@ func TestSplitChunks(t *testing.T) {
 		if len(chunk) > winCredMaxBlobSize {
 			t.Fatalf("chunk %d is %d bytes, exceeds %d", i, len(chunk), winCredMaxBlobSize)
 		}
+	}
+
+	got = splitChunks([]byte("ab"), math.MaxInt)
+	if len(got) != 1 || string(got[0]) != "ab" {
+		t.Fatalf("maximum chunk size = %q, want one unchanged chunk", got)
 	}
 }
 

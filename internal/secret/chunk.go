@@ -63,7 +63,7 @@ func splitChunks(data []byte, size int) [][]byte {
 	if size <= 0 {
 		return [][]byte{data}
 	}
-	n := (len(data) + size - 1) / size
+	n := 1 + (len(data)-1)/size
 	out := make([][]byte, 0, n)
 	for len(data) > 0 {
 		if size > len(data) {
