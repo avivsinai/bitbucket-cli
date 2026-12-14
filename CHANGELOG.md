@@ -5,6 +5,8 @@ All notable changes to this project will be documented here. The format follows
 [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
+### Fixed
+- Reject git remote locators with an empty host, Cloud workspace, or repository slug instead of returning incomplete repository metadata.
 
 ## [0.42.5] - 2026-12-13
 ### Fixed

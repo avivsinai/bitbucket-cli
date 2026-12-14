@@ -188,6 +188,9 @@ func parseLocator(raw string, resolveSSH func(string) string) (Locator, error) {
 	if host == "ssh.bitbucket.org" {
 		host = "bitbucket.org"
 	}
+	if host == "" {
+		return Locator{}, fmt.Errorf("remote %q has no host", raw)
+	}
 	if len(segments) < 2 {
 		return Locator{}, fmt.Errorf("remote %q missing repository segments", raw)
 	}
@@ -198,6 +201,9 @@ func parseLocator(raw string, resolveSSH func(string) string) (Locator, error) {
 	}
 
 	if host == "bitbucket.org" {
+		if segments[0] == "" || segments[1] == "" {
+			return Locator{}, fmt.Errorf("unable to parse Bitbucket Cloud remote %q", raw)
+		}
 		loc.Kind = "cloud"
 		loc.Workspace = segments[0]
 		loc.RepoSlug = segments[1]

@@ -211,6 +211,28 @@ func TestParseRemoteLocatorSkipsLookup(t *testing.T) {
 	}
 }
 
+func TestParseLocatorRejectsEmptyHost(t *testing.T) {
+	// Raw-fuzz corpus entry 341cff7540e43607 ("0/://") previously returned
+	// a successful Data Center locator with an empty host.
+	for _, raw := range []string{"0/://", "git@:team/repo.git", ":team/repo.git", "https:///team/repo.git"} {
+		loc, err := ParseLocator(raw)
+		if err == nil || loc != (Locator{}) {
+			t.Fatalf("ParseLocator(%q) = %+v, %v; want empty-host error", raw, loc, err)
+		}
+	}
+}
+
+func TestParseLocatorRejectsEmptyCloudParts(t *testing.T) {
+	// Both raw-fuzz entry 37728387a75bca20 and scp-like syntax can strip
+	// ".git" from an empty final segment. Do not return an incomplete locator.
+	for _, raw := range []string{"BITBUCKET.ORG:0/.git", "git@bitbucket.org:/repo.git"} {
+		loc, err := ParseLocator(raw)
+		if err == nil || loc != (Locator{}) {
+			t.Fatalf("ParseLocator(%q) = %+v, %v; want incomplete-cloud error", raw, loc, err)
+		}
+	}
+}
+
 func TestParseLocatorDoesNotResolveSSHHostAlias(t *testing.T) {
 	calls := stubSSHHostnames(t, map[string]string{"work.bitbucket.org": "bitbucket.org"})
 
