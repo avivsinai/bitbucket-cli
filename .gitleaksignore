@@ -33,3 +33,7 @@ e49525476b6c9f5f7e3f08abd7bbda71d1883b68:promptcode_bitbucket-cli-full.md:generi
 73bd598c81f88bc835b0a9acedb2c2d904ca2bc3:pkg/cmd/pr/tasks_inline_oauth_test.go:credentials-go:26
 73bd598c81f88bc835b0a9acedb2c2d904ca2bc3:pkg/cmd/pr/tasks_inline_oauth_test.go:credentials-go:27
 73bd598c81f88bc835b0a9acedb2c2d904ca2bc3:pkg/cmd/pr/tasks_inline_oauth_test.go:credentials-go:28
+
+# Historical fuzz seed with a fake userinfo URL (test-only bytes, no real credential).
+2b9194028d43a6de46e8ffaff76976f6e9ac8fff:internal/remote/remote_fuzz_test.go:generic-auth-tuple:122
+36b4a80d7764394429edb51187dba7bc5a28052e:internal/remote/remote_fuzz_test.go:generic-auth-tuple:122
