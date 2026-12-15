@@ -191,6 +191,9 @@ func runExtensionInstall(cmd *cobra.Command, f *cmdutil.Factory, repo string) er
 	if name == "" {
 		return fmt.Errorf("unable to infer extension name from %q", repo)
 	}
+	if err := validateExtensionName(name); err != nil {
+		return err
+	}
 
 	destination := filepath.Join(root, name)
 	if _, err := os.Stat(destination); err == nil {
@@ -208,9 +211,10 @@ func runExtensionInstall(cmd *cobra.Command, f *cmdutil.Factory, repo string) er
 	}
 	execPath, err := findExtensionExecutable(destination, name)
 	if err != nil {
-		if _, warnErr := fmt.Fprintf(ios.ErrOut, "warning: %v\n", err); warnErr != nil {
-			return warnErr
+		if removeErr := os.RemoveAll(destination); removeErr != nil {
+			return fmt.Errorf("%w; remove invalid extension: %v", err, removeErr)
 		}
+		return err
 	}
 
 	if _, err := fmt.Fprintf(ios.Out, "✓ Installed extension %s\n", name); err != nil {
@@ -251,11 +255,14 @@ func runExtensionList(cmd *cobra.Command, f *cmdutil.Factory) error {
 
 	var summaries []extensionSummary
 	for _, entry := range entries {
-		if !entry.IsDir() {
-			continue
-		}
 		name := entry.Name()
 		dir := filepath.Join(root, name)
+		if !entry.IsDir() {
+			info, err := os.Stat(dir)
+			if err != nil || !info.IsDir() {
+				continue
+			}
+		}
 		execPath, _ := findExtensionExecutable(dir, name)
 		rel := ""
 		if execPath != "" {

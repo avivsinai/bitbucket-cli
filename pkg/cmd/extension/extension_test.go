@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -76,7 +77,7 @@ func TestRunExtensionExecRejectsTraversalName(t *testing.T) {
 }
 
 func TestRunExtensionInstallUsesDoubleDash(t *testing.T) {
-	f, _, stderr := newExtensionTestFactory(t)
+	f, _, _ := newExtensionTestFactory(t)
 	helperDir := t.TempDir()
 	argsFile := filepath.Join(helperDir, "git-args.txt")
 
@@ -88,8 +89,8 @@ func TestRunExtensionInstallUsesDoubleDash(t *testing.T) {
 	cmd := &cobra.Command{}
 	cmd.SetContext(t.Context())
 
-	if err := runExtensionInstall(cmd, f, "--upload-pack=evil"); err != nil {
-		t.Fatalf("runExtensionInstall returned error: %v", err)
+	if err := runExtensionInstall(cmd, f, "--upload-pack=evil"); err == nil {
+		t.Fatal("runExtensionInstall returned nil error")
 	}
 
 	data, err := os.ReadFile(argsFile)
@@ -102,9 +103,7 @@ func TestRunExtensionInstallUsesDoubleDash(t *testing.T) {
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Fatalf("git args = %#v, want %#v", got, want)
 	}
-	if !strings.Contains(stderr.String(), "warning:") {
-		t.Fatalf("expected missing-executable warning, got stderr:\n%s", stderr.String())
-	}
+
 }
 
 func TestRunExtensionExecFiltersSensitiveEnv(t *testing.T) {
@@ -195,6 +194,54 @@ func TestExtensionHelperProcess(t *testing.T) {
 		os.Exit(3)
 	}
 	os.Exit(0)
+}
+
+func TestExtensionRepositoryValidationAndSymlinkList(t *testing.T) {
+	t.Run("install rejects and removes a repository without an executable", func(t *testing.T) {
+		f, stdout, _ := newExtensionTestFactory(t)
+		repo := filepath.Join(t.TempDir(), "empty")
+		git := exec.Command("git", "init", repo)
+		git.Env = append(os.Environ(), "GIT_CONFIG_NOSYSTEM=1", "HOME="+t.TempDir())
+		if output, err := git.CombinedOutput(); err != nil {
+			t.Fatalf("git init: %v: %s", err, output)
+		}
+		cmd := newInstallCmd(f)
+		cmd.SetContext(t.Context())
+		err := runExtensionInstall(cmd, f, repo)
+		if err == nil || !strings.Contains(err.Error(), `no executable matching "bkt-empty"`) {
+			t.Fatalf("install error = %v, want missing executable", err)
+		}
+		if _, statErr := os.Stat(filepath.Join(extensionParentRootForTest(f), "empty")); !os.IsNotExist(statErr) {
+			t.Errorf("extension install must remove the clone when no matching executable exists: stat error = %v", statErr)
+		}
+		if strings.Contains(stdout.String(), "Installed extension") {
+			t.Errorf("failed install reported success: %q", stdout.String())
+		}
+	})
+
+	t.Run("list includes symlinked extension directories", func(t *testing.T) {
+		f, stdout, _ := newExtensionTestFactory(t)
+		target := t.TempDir()
+		if err := os.WriteFile(filepath.Join(target, helperExecutableName("demo")), []byte("fixture"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		link := filepath.Join(extensionParentRootForTest(f), "demo")
+		if err := os.MkdirAll(filepath.Dir(link), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(target, link); err != nil {
+			if runtime.GOOS == "windows" {
+				t.Skipf("directory symlinks unavailable: %v", err)
+			}
+			t.Fatal(err)
+		}
+		if err := runExtensionList(&cobra.Command{}, f); err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(stdout.String(), "demo\t"+filepath.Join("demo", helperExecutableName("demo"))) {
+			t.Errorf("extension list must include a symlinked directory with a matching executable: %q", stdout.String())
+		}
+	})
 }
 
 func newExtensionTestFactory(t *testing.T) (*cmdutil.Factory, *strings.Builder, *strings.Builder) {
