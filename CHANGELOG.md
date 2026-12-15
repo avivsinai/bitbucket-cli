@@ -5,6 +5,8 @@ All notable changes to this project will be documented here. The format follows
 [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
+### Fixed
+- Reject extension installs without a matching executable file, and include symlinked extension directories in `extension list`.
 
 ## [0.42.7] - 2026-12-15
 ### Fixed

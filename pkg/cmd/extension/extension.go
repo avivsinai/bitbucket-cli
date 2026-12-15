@@ -191,6 +191,9 @@ func runExtensionInstall(cmd *cobra.Command, f *cmdutil.Factory, repo string) er
 	if name == "" {
 		return fmt.Errorf("unable to infer extension name from %q", repo)
 	}
+	if err := validateExtensionName(name); err != nil {
+		return err
+	}
 
 	destination := filepath.Join(root, name)
 	if _, err := os.Stat(destination); err == nil {
@@ -208,9 +211,10 @@ func runExtensionInstall(cmd *cobra.Command, f *cmdutil.Factory, repo string) er
 	}
 	execPath, err := findExtensionExecutable(destination, name)
 	if err != nil {
-		if _, warnErr := fmt.Fprintf(ios.ErrOut, "warning: %v\n", err); warnErr != nil {
-			return warnErr
+		if removeErr := os.RemoveAll(destination); removeErr != nil {
+			return fmt.Errorf("%w; remove invalid extension: %v", err, removeErr)
 		}
+		return err
 	}
 
 	if _, err := fmt.Fprintf(ios.Out, "✓ Installed extension %s\n", name); err != nil {
@@ -251,11 +255,14 @@ func runExtensionList(cmd *cobra.Command, f *cmdutil.Factory) error {
 
 	var summaries []extensionSummary
 	for _, entry := range entries {
-		if !entry.IsDir() {
-			continue
-		}
 		name := entry.Name()
 		dir := filepath.Join(root, name)
+		if !entry.IsDir() {
+			info, err := os.Stat(dir)
+			if err != nil || !info.IsDir() {
+				continue
+			}
+		}
 		execPath, _ := findExtensionExecutable(dir, name)
 		rel := ""
 		if execPath != "" {
@@ -400,9 +407,13 @@ func ensureExtensionRoot(f *cmdutil.Factory) (string, error) {
 func inferExtensionName(repo string) string {
 	trimmed := strings.TrimSpace(repo)
 	trimmed = strings.TrimSuffix(trimmed, ".git")
-	trimmed = strings.TrimSuffix(trimmed, "/")
+	trimmed = strings.TrimRight(trimmed, "/\\")
 
-	delim := strings.LastIndexAny(trimmed, "/:")
+	// Treat backslashes as delimiters too so a local Windows path such as
+	// C:\Users\me\bkt-demo infers the same final segment it would on a
+	// forward-slash system. A name with separators is still rejected by
+	// validateExtensionName once inferred.
+	delim := strings.LastIndexAny(trimmed, "/:\\")
 	if delim != -1 {
 		trimmed = trimmed[delim+1:]
 	}
@@ -420,26 +431,25 @@ func findExtensionExecutable(dir, name string) (string, error) {
 	var candidates []string
 	prefix := fmt.Sprintf("bkt-%s", name)
 	for _, entry := range entries {
+		path := filepath.Join(dir, entry.Name())
 		if entry.IsDir() {
 			// consider bin/ subdirectory
 			if entry.Name() == "bin" {
-				subEntries, err := os.ReadDir(filepath.Join(dir, "bin"))
+				subEntries, err := os.ReadDir(path)
 				if err != nil {
 					continue
 				}
 				for _, sub := range subEntries {
-					if sub.IsDir() {
-						continue
-					}
-					if strings.HasPrefix(sub.Name(), prefix) && isExecutable(sub) {
-						candidates = append(candidates, filepath.Join(dir, "bin", sub.Name()))
+					executable := filepath.Join(path, sub.Name())
+					if strings.HasPrefix(sub.Name(), prefix) && isExecutable(executable) {
+						candidates = append(candidates, executable)
 					}
 				}
 			}
 			continue
 		}
-		if strings.HasPrefix(entry.Name(), prefix) && isExecutable(entry) {
-			candidates = append(candidates, filepath.Join(dir, entry.Name()))
+		if strings.HasPrefix(entry.Name(), prefix) && isExecutable(path) {
+			candidates = append(candidates, path)
 		}
 	}
 
@@ -451,18 +461,15 @@ func findExtensionExecutable(dir, name string) (string, error) {
 	return candidates[0], nil
 }
 
-func isExecutable(entry os.DirEntry) bool {
-	info, err := entry.Info()
-	if err != nil {
+func isExecutable(path string) bool {
+	// Stat follows links, so type and mode checks apply to the target file.
+	info, err := os.Stat(path)
+	if err != nil || !info.Mode().IsRegular() {
 		return false
 	}
-	if info.IsDir() {
-		return false
-	}
-	mode := info.Mode()
 	if runtime.GOOS == "windows" {
-		ext := strings.ToLower(filepath.Ext(info.Name()))
+		ext := strings.ToLower(filepath.Ext(path))
 		return ext == ".exe" || ext == ".bat" || ext == ".cmd" || ext == ".ps1"
 	}
-	return mode&0o111 != 0
+	return info.Mode().Perm()&0o111 != 0
 }
