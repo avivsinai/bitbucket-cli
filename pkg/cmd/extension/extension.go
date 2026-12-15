@@ -431,26 +431,25 @@ func findExtensionExecutable(dir, name string) (string, error) {
 	var candidates []string
 	prefix := fmt.Sprintf("bkt-%s", name)
 	for _, entry := range entries {
+		path := filepath.Join(dir, entry.Name())
 		if entry.IsDir() {
 			// consider bin/ subdirectory
 			if entry.Name() == "bin" {
-				subEntries, err := os.ReadDir(filepath.Join(dir, "bin"))
+				subEntries, err := os.ReadDir(path)
 				if err != nil {
 					continue
 				}
 				for _, sub := range subEntries {
-					if sub.IsDir() {
-						continue
-					}
-					if strings.HasPrefix(sub.Name(), prefix) && isExecutable(sub) {
-						candidates = append(candidates, filepath.Join(dir, "bin", sub.Name()))
+					executable := filepath.Join(path, sub.Name())
+					if strings.HasPrefix(sub.Name(), prefix) && isExecutable(executable) {
+						candidates = append(candidates, executable)
 					}
 				}
 			}
 			continue
 		}
-		if strings.HasPrefix(entry.Name(), prefix) && isExecutable(entry) {
-			candidates = append(candidates, filepath.Join(dir, entry.Name()))
+		if strings.HasPrefix(entry.Name(), prefix) && isExecutable(path) {
+			candidates = append(candidates, path)
 		}
 	}
 
@@ -462,18 +461,15 @@ func findExtensionExecutable(dir, name string) (string, error) {
 	return candidates[0], nil
 }
 
-func isExecutable(entry os.DirEntry) bool {
-	info, err := entry.Info()
-	if err != nil {
+func isExecutable(path string) bool {
+	// Stat follows links, so type and mode checks apply to the target file.
+	info, err := os.Stat(path)
+	if err != nil || !info.Mode().IsRegular() {
 		return false
 	}
-	if info.IsDir() {
-		return false
-	}
-	mode := info.Mode()
 	if runtime.GOOS == "windows" {
-		ext := strings.ToLower(filepath.Ext(info.Name()))
+		ext := strings.ToLower(filepath.Ext(path))
 		return ext == ".exe" || ext == ".bat" || ext == ".cmd" || ext == ".ps1"
 	}
-	return mode&0o111 != 0
+	return info.Mode().Perm()&0o111 != 0
 }

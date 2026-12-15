@@ -212,6 +212,9 @@ func runList(cmd *cobra.Command, f *cmdutil.Factory, opts *listOptions) error {
 
 	summaries := []variableSummary{}
 	for _, v := range variables {
+		if v.Secured {
+			v.Value = "********"
+		}
 		summaries = append(summaries, variableSummary{
 			UUID:    v.UUID,
 			Key:     v.Key,
@@ -248,11 +251,7 @@ func runList(cmd *cobra.Command, f *cmdutil.Factory, opts *listOptions) error {
 		}
 
 		for _, v := range summaries {
-			value := v.Value
-			if v.Secured {
-				value = "********"
-			}
-			if _, err := fmt.Fprintf(ios.Out, "%s\t%s\t(secured=%v)\n", v.Key, value, v.Secured); err != nil {
+			if _, err := fmt.Fprintf(ios.Out, "%s\t%s\t(secured=%v)\n", v.Key, v.Value, v.Secured); err != nil {
 				return err
 			}
 		}
@@ -401,6 +400,11 @@ func runGet(cmd *cobra.Command, f *cmdutil.Factory, opts *getOptions, variableNa
 		return fmt.Errorf("variable %q not found in %s", variableName, location)
 	}
 
+	value := found.Value
+	if found.Secured {
+		value = "********"
+	}
+
 	payload := struct {
 		UUID       string `json:"uuid"`
 		Key        string `json:"key"`
@@ -413,7 +417,7 @@ func runGet(cmd *cobra.Command, f *cmdutil.Factory, opts *getOptions, variableNa
 	}{
 		UUID:       found.UUID,
 		Key:        found.Key,
-		Value:      found.Value,
+		Value:      value,
 		Secured:    found.Secured,
 		Workspace:  workspace,
 		Repo:       repoSlug,
@@ -422,12 +426,10 @@ func runGet(cmd *cobra.Command, f *cmdutil.Factory, opts *getOptions, variableNa
 	}
 
 	return cmdutil.WriteOutput(cmd, ios.Out, payload, func() error {
-		value := found.Value
 		if found.Secured {
-			value = "********"
 			_, _ = fmt.Fprintf(ios.ErrOut, "Note: Variable %q is secured; value is not retrievable.\n", found.Key)
 		}
-		_, err := fmt.Fprintf(ios.Out, "%s=%s\n", found.Key, value)
+		_, err := fmt.Fprintf(ios.Out, "%s=%s\n", found.Key, payload.Value)
 		return err
 	})
 }

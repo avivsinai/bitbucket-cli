@@ -2250,6 +2250,17 @@ func runApprove(cmd *cobra.Command, f *cmdutil.Factory, opts *approveOptions) er
 		return err
 	}
 
+	result := struct {
+		ID       int  `json:"id"`
+		Approved bool `json:"approved"`
+	}{ID: opts.ID, Approved: true}
+	writeResult := func() error {
+		return cmdutil.WriteOutput(cmd, ios.Out, result, func() error {
+			_, err := fmt.Fprintf(ios.Out, "✓ Approved pull request #%d\n", opts.ID)
+			return err
+		})
+	}
+
 	switch host.Kind {
 	case "dc":
 		projectKey := cmdutil.FirstNonEmpty(opts.Project, ctxCfg.ProjectKey)
@@ -2270,10 +2281,7 @@ func runApprove(cmd *cobra.Command, f *cmdutil.Factory, opts *approveOptions) er
 			return err
 		}
 
-		if _, err := fmt.Fprintf(ios.Out, "✓ Approved pull request #%d\n", opts.ID); err != nil {
-			return err
-		}
-		return nil
+		return writeResult()
 
 	case "cloud":
 		workspace := cmdutil.FirstNonEmpty(opts.Workspace, ctxCfg.Workspace)
@@ -2294,10 +2302,7 @@ func runApprove(cmd *cobra.Command, f *cmdutil.Factory, opts *approveOptions) er
 			return err
 		}
 
-		if _, err := fmt.Fprintf(ios.Out, "✓ Approved pull request #%d\n", opts.ID); err != nil {
-			return err
-		}
-		return nil
+		return writeResult()
 
 	default:
 		return fmt.Errorf("unsupported host kind %q", host.Kind)

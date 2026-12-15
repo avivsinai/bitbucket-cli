@@ -6,7 +6,13 @@ All notable changes to this project will be documented here. The format follows
 
 ## [Unreleased]
 ### Fixed
-- Reject extension installs without a matching executable, and include symlinked extension directories in `extension list`.
+- Reject extension installs without a matching executable file, and include symlinked extension directories in `extension list`.
+
+## [0.42.7] - 2026-12-15
+### Fixed
+- `bkt pr approve --json` now emits a JSON result (`{"id": N, "approved": true}`) instead of the plain-text success banner.
+- Mask secured pipeline variable values in `variable list` and `variable get` JSON output.
+
 
 ## [0.42.6] - 2026-12-14
 ### Fixed
@@ -1119,7 +1125,8 @@ All notable changes to this project will be documented here. The format follows
 ## [0.1.0] - 2025-10-26
 - Initial public release of `bkt`.
 
-[Unreleased]: https://github.com/avivsinai/bitbucket-cli/compare/v0.42.6...HEAD
+[Unreleased]: https://github.com/avivsinai/bitbucket-cli/compare/v0.42.7...HEAD
+[0.42.7]: https://github.com/avivsinai/bitbucket-cli/compare/v0.42.6...v0.42.7
 [0.42.6]: https://github.com/avivsinai/bitbucket-cli/compare/v0.42.5...v0.42.6
 [0.42.5]: https://github.com/avivsinai/bitbucket-cli/compare/v0.42.4...v0.42.5
 [0.42.4]: https://github.com/avivsinai/bitbucket-cli/compare/v0.42.3...v0.42.4
