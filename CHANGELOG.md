@@ -5,6 +5,8 @@ All notable changes to this project will be documented here. The format follows
 [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
+### Fixed
+- `bkt pr approve --json` now emits a JSON result (`{"pull_request": N, "approved": true}`) instead of the plain-text success banner.
 
 ## [0.42.6] - 2026-12-14
 ### Fixed

@@ -416,6 +416,38 @@ func TestPRMergeCloudUnconfirmedDoesNotReportMerged(t *testing.T) {
 	}
 }
 
+func TestPRApproveJSON(t *testing.T) {
+	for _, host := range []struct {
+		name string
+		cfg  func(string) *config.Config
+	}{
+		{name: "cloud", cfg: cloudConfig},
+		{name: "dc", cfg: dcConfig},
+	} {
+		t.Run(host.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.WriteHeader(http.StatusOK)
+			}))
+			t.Cleanup(srv.Close)
+
+			stdout, stderr, err := runCLI(t, host.cfg(srv.URL), "--json", "pr", "approve", "42")
+			if err != nil {
+				t.Fatalf("pr approve --json: %v (stderr=%s)", err, stderr)
+			}
+			var result struct {
+				PullRequest int  `json:"pull_request"`
+				Approved    bool `json:"approved"`
+			}
+			if err := json.Unmarshal([]byte(stdout), &result); err != nil {
+				t.Fatalf("--json output is not JSON: %q", stdout)
+			}
+			if !result.Approved || result.PullRequest != 42 {
+				t.Errorf("pr approve --json must report the approved pull request: got %+v", result)
+			}
+		})
+	}
+}
+
 func runCLIWithBrowser(t *testing.T, cfg *config.Config, b browser.Browser, args ...string) (string, string, error) {
 	t.Helper()
 
