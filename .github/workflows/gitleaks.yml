@@ -40,9 +40,11 @@ jobs:
           log_level: info
 
       - name: Upload SARIF to GitHub Code Scanning
-        # Upload on every run, including clean ones: an empty-results SARIF
-        # tells Code Scanning to close findings that no longer exist.
-        if: always() && steps.gitleaks.outputs.report != ''
+        # Upload clean results too: an empty-results SARIF tells Code Scanning
+        # to close findings that no longer exist. On pull_request, upload only
+        # when secrets were found: fork PRs have a read-only GITHUB_TOKEN
+        # without security-events: write, so a clean upload would fail the check.
+        if: always() && steps.gitleaks.outputs.report != '' && (steps.gitleaks.outputs.exitcode == 1 || github.event_name != 'pull_request')
         uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4
         with:
           sarif_file: ${{ steps.gitleaks.outputs.report }}
