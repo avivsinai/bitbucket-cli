@@ -407,9 +407,13 @@ func ensureExtensionRoot(f *cmdutil.Factory) (string, error) {
 func inferExtensionName(repo string) string {
 	trimmed := strings.TrimSpace(repo)
 	trimmed = strings.TrimSuffix(trimmed, ".git")
-	trimmed = strings.TrimSuffix(trimmed, "/")
+	trimmed = strings.TrimRight(trimmed, "/\\")
 
-	delim := strings.LastIndexAny(trimmed, "/:")
+	// Treat backslashes as delimiters too so a local Windows path such as
+	// C:\Users\me\bkt-demo infers the same final segment it would on a
+	// forward-slash system. A name with separators is still rejected by
+	// validateExtensionName once inferred.
+	delim := strings.LastIndexAny(trimmed, "/:\\")
 	if delim != -1 {
 		trimmed = trimmed[delim+1:]
 	}
