@@ -1,0 +1,23 @@
+# OSV-Scanner ignores: Scorecard does not read Dependabot not_used dismissals.
+# The advisories below were verified unreachable in the skild publish path.
+
+[[IgnoredVulns]]
+  id = "GHSA-v5rq-49vh-5v5c"
+  ignoreUntil = 2027-03-15T00:00:00Z
+  reason = "simple-git is a dependency of the pinned skild 0.13.1 publish tool in .github/skild only; skild publish does not call simple-git. Upstream fix: Peiiii/skild#6."
+
+[[IgnoredVulns]]
+  id = "GHSA-858h-whjf-mvg5"
+  ignoreUntil = 2027-03-15T00:00:00Z
+  reason = "simple-git is a dependency of the pinned skild 0.13.1 publish tool in .github/skild only; skild publish does not call simple-git. Upstream fix: Peiiii/skild#6."
+
+[[IgnoredVulns]]
+  id = "GHSA-g4wm-2vf7-vfgr"
+  ignoreUntil = 2027-03-15T00:00:00Z
+  reason = "simple-git is a dependency of the pinned skild 0.13.1 publish tool in .github/skild only; skild publish does not call simple-git. Upstream fix: Peiiii/skild#6."
+
+[[IgnoredVulns]]
+  id = "GHSA-x6jw-m9v5-85vh"
+  ignoreUntil = 2027-03-15T00:00:00Z
+  reason = "simple-git is a dependency of the pinned skild 0.13.1 publish tool in .github/skild only; skild publish does not call simple-git. Upstream fix: Peiiii/skild#6."
+
