@@ -2251,9 +2251,9 @@ func runApprove(cmd *cobra.Command, f *cmdutil.Factory, opts *approveOptions) er
 	}
 
 	result := struct {
-		PullRequest int  `json:"pull_request"`
-		Approved    bool `json:"approved"`
-	}{PullRequest: opts.ID, Approved: true}
+		ID       int  `json:"id"`
+		Approved bool `json:"approved"`
+	}{ID: opts.ID, Approved: true}
 	writeResult := func() error {
 		return cmdutil.WriteOutput(cmd, ios.Out, result, func() error {
 			_, err := fmt.Fprintf(ios.Out, "✓ Approved pull request #%d\n", opts.ID)

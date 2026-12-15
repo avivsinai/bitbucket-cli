@@ -435,13 +435,13 @@ func TestPRApproveJSON(t *testing.T) {
 				t.Fatalf("pr approve --json: %v (stderr=%s)", err, stderr)
 			}
 			var result struct {
-				PullRequest int  `json:"pull_request"`
-				Approved    bool `json:"approved"`
+				ID       int  `json:"id"`
+				Approved bool `json:"approved"`
 			}
 			if err := json.Unmarshal([]byte(stdout), &result); err != nil {
 				t.Fatalf("--json output is not JSON: %q", stdout)
 			}
-			if !result.Approved || result.PullRequest != 42 {
+			if !result.Approved || result.ID != 42 {
 				t.Errorf("pr approve --json must report the approved pull request: got %+v", result)
 			}
 		})
