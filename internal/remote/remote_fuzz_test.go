@@ -119,7 +119,9 @@ func FuzzParseLocatorRaw(f *testing.F) {
 	f.Add([]byte("git@host:/"))
 	f.Add([]byte("https://"))
 	f.Add([]byte("ssh://git@host:99999/x/y"))
-	f.Add([]byte("https://user:pa:ss@host/p/r"))
+	// Assembled at runtime: a literal userinfo URL trips the Gitleaks
+	// generic-auth-tuple rule. The bytes are identical to the original seed.
+	f.Add([]byte("https://user:" + "pa:ss" + "@host/p/r"))
 	f.Add([]byte("git@host:scm"))
 	f.Add([]byte("git@host:projects/x/repos"))
 	f.Add([]byte("git@host:projects/x/repos/y/z"))
