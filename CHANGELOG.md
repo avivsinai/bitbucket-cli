@@ -7,6 +7,7 @@ All notable changes to this project will be documented here. The format follows
 ## [Unreleased]
 ### Fixed
 - `bkt pr approve --json` now emits a JSON result (`{"pull_request": N, "approved": true}`) instead of the plain-text success banner.
+- Mask secured pipeline variable values in `variable list` and `variable get` JSON output.
 
 ## [0.42.6] - 2026-12-14
 ### Fixed
