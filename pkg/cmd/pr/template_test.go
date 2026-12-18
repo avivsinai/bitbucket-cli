@@ -2,13 +2,18 @@ package pr
 
 import (
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
 	"github.com/spf13/cobra"
+
+	"github.com/avivsinai/bitbucket-cli/pkg/iostreams"
 )
 
 func TestCreateTemplateSelection(t *testing.T) {
@@ -29,26 +34,57 @@ func TestCreateTemplateSelection(t *testing.T) {
 		t.Fatalf("templates = %+v, error = %v", items, err)
 	}
 
+	editor := writeTemplateEditor(t)
+	edited := "Edited\n"
+	if runtime.GOOS == "windows" {
+		edited = "Edited\r\n"
+	}
 	for _, tc := range []struct {
 		name                   string
 		args                   []string
 		want, wantOut, wantErr string
+		terminal               bool
+		input, ci              string
+		clear, fail            bool
 	}{
-		{"no implicit body in scripts", nil, "", "", ""},
-		{"default file", []string{"--pr-template", "pull_request_template.md"}, "## Summary\n", "", ""},
-		{"named file", []string{"-T", "fix.md", "--json"}, "## Regression\n", "", ""},
-		{"other branch", []string{"-T", "fix.md", "--source", "main"}, "", "", "not found"},
-		{"unknown", []string{"-T", "unknown.md"}, "", "", "not found"},
-		{"empty", []string{"--pr-template="}, "", "", "requires a file name"},
-		{"body conflict", []string{"-T", "fix.md", "--body="}, "", "", "cannot be used"},
-		{"description conflict", []string{"-T", "fix.md", "--description", "text"}, "", "", "cannot be used"},
-		{"literal output", []string{"--template", "created"}, "", "created", ""},
-		{"literal output with body", []string{"--body", "text", "--template", "created"}, "text", "created", ""},
-		{"literal output with template", []string{"--pr-template", "fix.md", "--template", "created"}, "## Regression\n", "created", ""},
-		{"output expression", []string{"--body", "text", "--template", "pr:{{.ID}}"}, "text", "pr:17", ""},
-		{"both templates", []string{"-T", "fix.md", "--template", "pr:{{.ID}}"}, "## Regression\n", "pr:17", ""},
+		{name: "no implicit body in scripts"},
+		{name: "default file", args: []string{"--pr-template", "pull_request_template.md"}, want: "## Summary\n"},
+		{name: "named file", args: []string{"-T", "fix.md", "--json"}, want: "## Regression\n"},
+		{name: "other branch", args: []string{"-T", "fix.md", "--source", "main"}, wantErr: "not found"},
+		{name: "unknown", args: []string{"-T", "unknown.md"}, wantErr: "not found"},
+		{name: "empty", args: []string{"--pr-template="}, wantErr: "requires a file name"},
+		{name: "body conflict", args: []string{"-T", "fix.md", "--body="}, wantErr: "cannot be used"},
+		{name: "description conflict", args: []string{"-T", "fix.md", "--description", "text"}, wantErr: "cannot be used"},
+		{name: "literal output", args: []string{"--template", "created"}, wantOut: "created"},
+		{name: "literal output with body", args: []string{"--body", "text", "--template", "created"}, want: "text", wantOut: "created"},
+		{name: "literal output with template", args: []string{"--pr-template", "fix.md", "--template", "created"}, want: "## Regression\n", wantOut: "created"},
+		{name: "output expression", args: []string{"--body", "text", "--template", "pr:{{.ID}}"}, want: "text", wantOut: "pr:17"},
+		{name: "both templates", args: []string{"-T", "fix.md", "--template", "pr:{{.ID}}"}, want: "## Regression\n", wantOut: "pr:17"},
+		{name: "edit default", terminal: true, input: "\n", want: "## Summary\n" + edited},
+		{name: "edit chosen template", terminal: true, input: "3\n", want: "## Regression\n" + edited},
+		{name: "blank choice", terminal: true, input: "0\n"},
+		{name: "explicit empty body bypasses picker", terminal: true, args: []string{"--body="}},
+		{name: "no templates", terminal: true, args: []string{"--source", "main"}},
+		{name: "invalid choice", terminal: true, input: "4\n", wantErr: "invalid template choice"},
+		{name: "interrupted picker", terminal: true, wantErr: "choose template"},
+		{name: "cleared edit cancels submission", terminal: true, args: []string{"-T", "fix.md"}, clear: true, wantErr: "empty description"},
+		{name: "editor failure", terminal: true, fail: true, args: []string{"-T", "fix.md"}, wantErr: "edit description"},
+		{name: "CI skips picker", terminal: true, ci: "true"},
+		{name: "CI skips editor", terminal: true, ci: "true", args: []string{"-T", "fix.md"}, want: "## Regression\n"},
+		{name: "JSON skips editor", terminal: true, args: []string{"--json", "-T", "fix.md"}, want: "## Regression\n"},
+		{name: "output template skips picker", terminal: true, args: []string{"--template", "created"}, wantOut: "created"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("CI", tc.ci)
+			t.Setenv("VISUAL", "")
+			t.Setenv("EDITOR", editor)
+			t.Setenv("BKT_TEST_CLEAR", "")
+			if tc.clear {
+				t.Setenv("BKT_TEST_CLEAR", "1")
+			}
+			if tc.fail {
+				t.Setenv("VISUAL", filepath.Join(t.TempDir(), "missing-editor"))
+			}
 			var got *string
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if r.Method != http.MethodPost {
@@ -65,6 +101,9 @@ func TestCreateTemplateSelection(t *testing.T) {
 			}))
 			defer server.Close()
 			f := newForkCreateFactory(server.URL, "dc")
+			if tc.terminal {
+				f.IOStreams = iostreams.NewTerminal(io.NopCloser(strings.NewReader(tc.input)), f.IOStreams.Out, f.IOStreams.ErrOut)
+			}
 			root := &cobra.Command{Use: "bkt", SilenceErrors: true, SilenceUsage: true}
 			root.PersistentFlags().Bool("json", false, "")
 			root.PersistentFlags().String("template", "", "")
@@ -91,4 +130,20 @@ func TestCreateTemplateSelection(t *testing.T) {
 			}
 		})
 	}
+}
+
+// Exercise the real editor subprocess and preserve the initial text so the
+// request verifies which committed template the picker passed to the editor.
+func writeTemplateEditor(t *testing.T) string {
+	t.Helper()
+	file := filepath.Join(t.TempDir(), "editor")
+	script := "#!/bin/sh\nif [ \"$BKT_TEST_CLEAR\" = 1 ]; then : > \"$1\"; else echo Edited >> \"$1\"; fi\n"
+	if runtime.GOOS == "windows" {
+		file += ".cmd"
+		script = "@echo off\r\nif defined BKT_TEST_CLEAR (type nul > \"%~1\") else (echo Edited>>\"%~1\")\r\n"
+	}
+	if err := os.WriteFile(file, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return file
 }
