@@ -6,8 +6,10 @@ All notable changes to this project will be documented here. The format follows
 
 ## [Unreleased]
 
+## [0.43.0] - 2026-12-18
 ### Added
 - Choose and edit source-branch description templates in `bkt pr create` or select a file with `-T/--pr-template`.
+
 
 ## [0.42.8] - 2026-12-15
 ### Fixed
@@ -1131,7 +1133,8 @@ All notable changes to this project will be documented here. The format follows
 ## [0.1.0] - 2025-10-26
 - Initial public release of `bkt`.
 
-[Unreleased]: https://github.com/avivsinai/bitbucket-cli/compare/v0.42.8...HEAD
+[Unreleased]: https://github.com/avivsinai/bitbucket-cli/compare/v0.43.0...HEAD
+[0.43.0]: https://github.com/avivsinai/bitbucket-cli/compare/v0.42.8...v0.43.0
 [0.42.8]: https://github.com/avivsinai/bitbucket-cli/compare/v0.42.7...v0.42.8
 [0.42.7]: https://github.com/avivsinai/bitbucket-cli/compare/v0.42.6...v0.42.7
 [0.42.6]: https://github.com/avivsinai/bitbucket-cli/compare/v0.42.5...v0.42.6
