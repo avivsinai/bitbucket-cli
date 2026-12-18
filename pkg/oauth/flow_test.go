@@ -173,6 +173,32 @@ func TestRefreshToken(t *testing.T) {
 	}
 }
 
+func TestRefreshTokenKeepsRefreshTokenWhenServerOmitsIt(t *testing.T) {
+	tokenSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"access_token": "at-new",
+			"expires_in":   7200,
+		})
+	}))
+	defer tokenSrv.Close()
+
+	tok, err := RefreshToken(context.Background(), "rt-old", "cid", "csecret", tokenSrv.URL)
+	if err != nil {
+		t.Fatalf("RefreshToken: %v", err)
+	}
+	if tok.RefreshToken != "rt-old" {
+		t.Fatalf("refresh_token = %q, want %q: the server did not rotate it, so the old one must be kept", tok.RefreshToken, "rt-old")
+	}
+	blob, err := tok.Marshal()
+	if err != nil {
+		t.Fatalf("Marshal: %v", err)
+	}
+	if _, err := Unmarshal(blob); err != nil {
+		t.Fatalf("refreshed token cannot be read back from storage: %v", err)
+	}
+}
+
 func TestRunFlowStateMismatch(t *testing.T) {
 	tokenSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		t.Error("token endpoint should not be called on state mismatch")
