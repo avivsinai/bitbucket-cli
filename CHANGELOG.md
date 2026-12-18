@@ -6,6 +6,9 @@ All notable changes to this project will be documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- Choose and edit source-branch description templates in `bkt pr create` or select a file with `-T/--pr-template`.
+
 ## [0.42.8] - 2026-12-15
 ### Fixed
 - Reject extension installs without a matching executable file, and include symlinked extension directories in `extension list`.

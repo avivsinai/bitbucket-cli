@@ -48,6 +48,14 @@ func System() *IOStreams {
 	}
 }
 
+// NewTerminal wraps streams known to be interactive without probing file descriptors.
+func NewTerminal(in io.ReadCloser, out, errOut io.Writer) *IOStreams {
+	return &IOStreams{
+		In: in, Out: out, ErrOut: errOut,
+		isStdinTTY: true, isStdoutTTY: true, isStderrTTY: true,
+	}
+}
+
 // CanPrompt reports whether stdin is a TTY and therefore suitable for
 // interactive prompts.
 func (s *IOStreams) CanPrompt() bool {
