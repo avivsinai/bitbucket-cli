@@ -675,6 +675,11 @@ Create a new pull request. The source branch defaults to the current git branch,
 and the target branch defaults to the remote's default branch (e.g. main).
 The title defaults to the first unique commit subject on the source branch.
 
+In a terminal, choose a committed template from the local source branch
+and edit it before submission. Use --body "" to skip templates. In CI,
+with redirected streams or with structured output, only an explicit
+--template is used and its contents are submitted without editing.
+
 Reviewers can be added with repeatable --reviewer flags.
 --with-default-reviewers merges the repository's configured default reviewers
 into the reviewer list. On Cloud, the current user is automatically excluded.
@@ -701,6 +706,7 @@ bkt pr create [flags]
 | `--description` |  | Pull request description |
 | `--destination` |  | Target branch (alias for --target) |
 | `--draft` | `-d` | Create pull request as a draft (DC 8.18+, Cloud always supported) |
+| `--output-template` |  | Render output using Go templates |
 | `--project` |  | Bitbucket project key override |
 | `--repo` |  | Repository slug override |
 | `--reviewer` |  | Reviewer username or {UUID} (repeatable) |
@@ -708,6 +714,7 @@ bkt pr create [flags]
 | `--source-project` |  | Source project key (Data Center only; defaults to --project) |
 | `--source-repo` |  | Source repository slug (Data Center only; defaults to --repo) |
 | `--target` |  | Target branch (defaults to the remote's default branch) |
+| `--template` | `-T` | Template file to use as starting body text |
 | `--title` |  | Pull request title (defaults to the first unique commit subject) |
 | `--with-default-reviewers` |  | Add repository default reviewers |
 | `--workspace` |  | Bitbucket workspace override (Cloud) |
@@ -720,7 +727,6 @@ bkt pr create [flags]
 | `--format` |  | Output format: json or yaml (alias for --json/--yaml) |
 | `--jq` |  | Apply a jq expression (implies JSON when no output format flag is set) |
 | `--json` |  | Output in JSON format when supported |
-| `--template` |  | Render output using Go templates |
 | `--yaml` |  | Output in YAML format when supported |
 
 ### Examples
@@ -731,6 +737,10 @@ bkt pr create [flags]
 
   # Create with an explicit title and description
   bkt pr create --title "Add OAuth2 support" --description "Implements RFC 6749"
+
+  # Start with a template from the source branch
+  bkt pr create --template pull_request_template.md
+  bkt pr create -T bugfix.md
 
   # Create with reviewers and close source branch on merge
   bkt pr create --title "Fix login bug" --reviewer alice --reviewer bob --close-source

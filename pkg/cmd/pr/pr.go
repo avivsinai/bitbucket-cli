@@ -767,6 +767,7 @@ type createOptions struct {
 	Destination          string
 	Description          string
 	Body                 string
+	PRTemplate           string
 	Reviewers            []string
 	CloseSource          bool
 	WithDefaultReviewers bool
@@ -1028,6 +1029,11 @@ func newCreateCmd(f *cmdutil.Factory) *cobra.Command {
 and the target branch defaults to the remote's default branch (e.g. main).
 The title defaults to the first unique commit subject on the source branch.
 
+In a terminal, choose a committed template from the local source branch
+and edit it before submission. Use --body "" to skip templates. In CI,
+with redirected streams or with structured output, only an explicit
+--template is used and its contents are submitted without editing.
+
 Reviewers can be added with repeatable --reviewer flags.
 --with-default-reviewers merges the repository's configured default reviewers
 into the reviewer list. On Cloud, the current user is automatically excluded.
@@ -1043,6 +1049,10 @@ via the --draft flag.`,
 
   # Create with an explicit title and description
   bkt pr create --title "Add OAuth2 support" --description "Implements RFC 6749"
+
+  # Start with a template from the source branch
+  bkt pr create --template pull_request_template.md
+  bkt pr create -T bugfix.md
 
   # Create with reviewers and close source branch on merge
   bkt pr create --title "Fix login bug" --reviewer alice --reviewer bob --close-source
@@ -1085,6 +1095,8 @@ via the --draft flag.`,
 	cmd.Flags().StringVar(&opts.SourceRepo, "source-repo", "", "Source repository slug (Data Center only; defaults to --repo)")
 	cmd.Flags().StringVar(&opts.Title, "title", "", "Pull request title (defaults to the first unique commit subject)")
 	cmd.Flags().StringVar(&opts.Description, "description", "", "Pull request description")
+	cmd.Flags().StringVarP(&opts.PRTemplate, "template", "T", "", "Template file to use as starting body text")
+	cmd.Flags().String("output-template", "", "Render output using Go templates")
 	cmd.Flags().StringVarP(&opts.Body, "body", "b", "", "Pull request description (alias for --description)")
 	cmd.Flags().StringVar(&opts.Source, "source", "", "Source branch (defaults to the current branch)")
 	cmd.Flags().StringVar(&opts.Target, "target", "", "Target branch (defaults to the remote's default branch)")
@@ -1112,6 +1124,9 @@ func runCreate(cmd *cobra.Command, f *cmdutil.Factory, opts *createOptions) erro
 		return fmt.Errorf("--source-project and --source-repo are only supported on Bitbucket Data Center")
 	}
 
+	if err := resolveCreateDescription(cmd, f, opts); err != nil {
+		return err
+	}
 	if err := applyCreateDefaults(cmd.Context(), opts, host); err != nil {
 		return err
 	}

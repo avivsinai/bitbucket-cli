@@ -183,6 +183,7 @@ bkt repo downloads upload before.png after.png   # Cloud: host images for PR des
 ```bash
 bkt pr list --state OPEN --limit 10
 bkt pr create --title "feat: cache" --source feature/cache --target main --reviewer alice
+bkt pr create -T bugfix.md                     # start from a named template
 bkt pr checks 42 --wait --timeout 5m             # wait for builds, with backoff
 bkt pr mergeability 42 --json                    # Cloud: read-only merge checks
 bkt pr comments 42 --details                     # threads with file/line anchors
@@ -191,6 +192,27 @@ bkt pr comment 42 --text "Extract this" --file src/main.go --start-line 50 --to-
 bkt pr task create 42 --text "Add a nil check here" --file src/main.go --to-line 55
 bkt pr merge 42 --message "merge: feature/cache"
 ```
+
+**Pull request templates.** In a terminal, `bkt pr create` offers a choice of
+committed Markdown templates or a blank description. It looks on the local
+source branch (HEAD by default), first in `.bitbucket/pull_request_template.md`,
+then in the repository root and `docs/` (also accepting `PULL_REQUEST_TEMPLATE.md`
+in each location), then in `.bitbucket/PULL_REQUEST_TEMPLATE/` and its lowercase
+equivalent. Both Cloud and Data Center use this local lookup.
+
+Use `-T` or `--template` with a filename to skip the picker. The first match
+wins. Use a repository-relative path to disambiguate. The editor opens with
+the selected text. Set `VISUAL` or `EDITOR` to an editor executable that waits
+for you to finish (default `vi` or Windows Notepad). Clearing the text cancels
+creation. An explicit `--body` or `--description`, even if empty, skips discovery
+and cannot be combined with a template file.
+
+With redirected input or output, `CI` set, or structured output, discovery and
+editing are skipped unless you select a template. An explicit selection submits
+the committed text unchanged in these modes. For example,
+`bkt pr create -T bugfix.md --output-template '{{.ID}}'` prints the new ID.
+Existing `--template` values containing `{{` still format output. Use
+`--output-template` for literal output on this command.
 
 `pr mergeability` reports `mergeable` (`MERGEABLE`, `CONFLICTING`, `UNKNOWN`),
 `mergeStateStatus` (`CLEAN`, `DIRTY`, `BLOCKED`, `UNKNOWN`), and the full Cloud

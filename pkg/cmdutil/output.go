@@ -34,6 +34,17 @@ func ResolveOutputSettings(cmd *cobra.Command) (OutputSettings, error) {
 	formatVal := strings.ToLower(lookup("format"))
 	jqExpr := lookup("jq")
 	tmpl := lookup("template")
+	// A command using --template for input can expose --output-template.
+	// Continue accepting existing Go output expressions on --template.
+	if flag := cmd.Flags().Lookup("output-template"); flag != nil {
+		tmpl = flag.Value.String()
+		if value, _ := cmd.Flags().GetString("template"); strings.Contains(value, "{{") {
+			if flag.Changed {
+				return OutputSettings{}, fmt.Errorf("specify only one output template")
+			}
+			tmpl = value
+		}
+	}
 
 	if jsonEnabled && yamlEnabled {
 		return OutputSettings{}, fmt.Errorf("cannot use --json and --yaml simultaneously")
