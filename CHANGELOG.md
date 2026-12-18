@@ -5,6 +5,8 @@ All notable changes to this project will be documented here. The format follows
 [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
+### Fixed
+- Keep the stored refresh token when a token refresh response does not include a new one.
 
 ## [0.43.0] - 2026-12-18
 ### Added
