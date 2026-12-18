@@ -52,14 +52,9 @@ func resolveCreateDescription(cmd *cobra.Command, f *cmdutil.Factory, opts *crea
 	}
 	var selected prTemplate
 	if explicit {
-		for _, item := range templates {
-			if item.path == opts.PRTemplate || path.Base(item.path) == opts.PRTemplate {
-				selected = item
-				break
-			}
-		}
-		if selected.blob == "" {
-			return fmt.Errorf("template %q not found on the local source branch", opts.PRTemplate)
+		selected, err = selectPRTemplate(templates, opts.PRTemplate)
+		if err != nil {
+			return err
 		}
 	} else {
 		if len(templates) == 0 {
@@ -95,6 +90,32 @@ func resolveCreateDescription(cmd *cobra.Command, f *cmdutil.Factory, opts *crea
 	}
 	opts.Description = body
 	return nil
+}
+
+func selectPRTemplate(templates []prTemplate, name string) (prTemplate, error) {
+	name = filepath.ToSlash(name)
+	var matches []string
+	var selected prTemplate
+	for _, item := range templates {
+		if strings.Contains(name, "/") {
+			if item.path == strings.TrimPrefix(name, "./") {
+				return item, nil
+			}
+			continue
+		}
+		if path.Base(item.path) == name {
+			selected = item
+			matches = append(matches, fmt.Sprintf("%q", "./"+item.path))
+		}
+	}
+	switch len(matches) {
+	case 0:
+		return prTemplate{}, fmt.Errorf("template %q not found on the local source branch", name)
+	case 1:
+		return selected, nil
+	default:
+		return prTemplate{}, fmt.Errorf("ambiguous template %q; specify a path: %s", name, strings.Join(matches, ", "))
+	}
 }
 
 // Read regular blobs only, so a checkout symlink or uncommitted edit cannot
@@ -159,10 +180,14 @@ func editPRTemplate(ctx context.Context, ios *iostreams.IOStreams, body string) 
 			editor = "notepad.exe"
 		}
 	}
-	cmd := exec.CommandContext(ctx, editor, file)
+	args, err := splitEditorCommand(editor)
+	if err != nil {
+		return "", fmt.Errorf("parse VISUAL or EDITOR: %w", err)
+	}
+	cmd := exec.CommandContext(ctx, args[0], append(args[1:], file)...)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = ios.In, ios.Out, ios.ErrOut
 	if err := cmd.Run(); err != nil {
-		return "", fmt.Errorf("edit description (set VISUAL or EDITOR to an executable): %w", err)
+		return "", fmt.Errorf("edit description (check VISUAL or EDITOR): %w", err)
 	}
 	data, err := os.ReadFile(file)
 	if err != nil {
@@ -172,4 +197,77 @@ func editPRTemplate(ctx context.Context, ios *iostreams.IOStreams, body string) 
 		return "", fmt.Errorf("empty description, pull request creation cancelled")
 	}
 	return string(data), nil
+}
+
+// Split quotes and escapes without executing shell expansions or operators.
+func splitEditorCommand(command string) ([]string, error) {
+	// Preserve existing unquoted executable paths containing spaces.
+	if filepath.IsAbs(command) {
+		if info, err := os.Stat(command); err == nil && !info.IsDir() {
+			return []string{command}, nil
+		}
+	}
+	var args []string
+	var word strings.Builder
+	var quote byte
+	started := false
+	for i := 0; i < len(command); i++ {
+		c := command[i]
+		switch {
+		case quote == 0 && strings.ContainsRune(" \t\r\n", rune(c)):
+			if started {
+				args = append(args, word.String())
+				word.Reset()
+				started = false
+			}
+			continue
+		case quote == 0 && (c == '\'' || c == '"'):
+			quote = c
+		case quote != 0 && c == quote:
+			quote = 0
+		case c == '\\' && quote != '\'':
+			// Windows keeps backslashes literal except immediately before a
+			// double quote. Pairs there encode one backslash, and an odd
+			// final backslash escapes the quote.
+			if runtime.GOOS == "windows" {
+				start := i
+				for i+1 < len(command) && command[i+1] == '\\' {
+					i++
+				}
+				n := i - start + 1
+				if i+1 < len(command) && command[i+1] == '"' {
+					word.WriteString(command[start : start+n/2])
+					if n%2 != 0 {
+						word.WriteByte('"')
+						i++
+					}
+				} else {
+					word.WriteString(command[start : i+1])
+				}
+				break
+			}
+			if i+1 == len(command) {
+				return nil, fmt.Errorf("trailing escape")
+			}
+			next := command[i+1]
+			if quote == 0 || strings.ContainsRune("\\\"$`", rune(next)) {
+				i++
+				c = next
+			}
+			word.WriteByte(c)
+		default:
+			word.WriteByte(c)
+		}
+		started = true
+	}
+	if quote != 0 {
+		return nil, fmt.Errorf("unterminated quote")
+	}
+	if started {
+		args = append(args, word.String())
+	}
+	if len(args) == 0 || args[0] == "" {
+		return nil, fmt.Errorf("empty editor command")
+	}
+	return args, nil
 }

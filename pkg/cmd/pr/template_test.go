@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -34,11 +35,11 @@ func TestCreateTemplateSelection(t *testing.T) {
 		t.Fatalf("templates = %+v, error = %v", items, err)
 	}
 
-	editor := writeTemplateEditor(t)
-	edited := "Edited\n"
-	if runtime.GOOS == "windows" {
-		edited = "Edited\r\n"
+	editor, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
 	}
+	t.Setenv("BKT_TEST_EDITOR", "1")
 	for _, tc := range []struct {
 		name                   string
 		args                   []string
@@ -48,7 +49,9 @@ func TestCreateTemplateSelection(t *testing.T) {
 		clear, fail            bool
 	}{
 		{name: "no implicit body in scripts"},
-		{name: "default file", args: []string{"--pr-template", "pull_request_template.md"}, want: "## Summary\n"},
+		{name: "ambiguous basename", args: []string{"-T", "pull_request_template.md"}, wantErr: `ambiguous template "pull_request_template.md"; specify a path: "./.bitbucket/pull_request_template.md", "./pull_request_template.md"`},
+		{name: "nested path", args: []string{"--pr-template", ".bitbucket/pull_request_template.md"}, want: "## Summary\n"},
+		{name: "root path", args: []string{"-T", "./pull_request_template.md"}, want: "fallback"},
 		{name: "named file", args: []string{"-T", "fix.md", "--json"}, want: "## Regression\n"},
 		{name: "other branch", args: []string{"-T", "fix.md", "--source", "main"}, wantErr: "not found"},
 		{name: "unknown", args: []string{"-T", "unknown.md"}, wantErr: "not found"},
@@ -60,8 +63,8 @@ func TestCreateTemplateSelection(t *testing.T) {
 		{name: "literal output with template", args: []string{"--pr-template", "fix.md", "--template", "created"}, want: "## Regression\n", wantOut: "created"},
 		{name: "output expression", args: []string{"--body", "text", "--template", "pr:{{.ID}}"}, want: "text", wantOut: "pr:17"},
 		{name: "both templates", args: []string{"-T", "fix.md", "--template", "pr:{{.ID}}"}, want: "## Regression\n", wantOut: "pr:17"},
-		{name: "edit default", terminal: true, input: "\n", want: "## Summary\n" + edited},
-		{name: "edit chosen template", terminal: true, input: "3\n", want: "## Regression\n" + edited},
+		{name: "edit default", terminal: true, input: "\n", want: "## Summary\nEdited\n"},
+		{name: "edit chosen template", terminal: true, input: "3\n", want: "## Regression\nEdited\n"},
 		{name: "blank choice", terminal: true, input: "0\n"},
 		{name: "explicit empty body bypasses picker", terminal: true, args: []string{"--body="}},
 		{name: "no templates", terminal: true, args: []string{"--source", "main"}},
@@ -77,7 +80,7 @@ func TestCreateTemplateSelection(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv("CI", tc.ci)
 			t.Setenv("VISUAL", "")
-			t.Setenv("EDITOR", editor)
+			t.Setenv("EDITOR", `"`+editor+`" -test.run=^TestTemplateEditorProcess$ -- --wait "two words"`)
 			t.Setenv("BKT_TEST_CLEAR", "")
 			if tc.clear {
 				t.Setenv("BKT_TEST_CLEAR", "1")
@@ -130,20 +133,73 @@ func TestCreateTemplateSelection(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("missing remote fails before editing", func(t *testing.T) {
+		runGitPRTest(t, dir, "remote", "remove", "origin")
+		t.Setenv("CI", "")
+		t.Setenv("VISUAL", filepath.Join(t.TempDir(), "missing-editor"))
+		f := newForkCreateFactory("http://localhost.invalid", "dc")
+		f.IOStreams = iostreams.NewTerminal(io.NopCloser(strings.NewReader("")), io.Discard, io.Discard)
+		cmd := newCreateCmd(f)
+		cmd.SilenceErrors, cmd.SilenceUsage = true, true
+		cmd.SetArgs([]string{"--title", "Fix", "-T", "fix.md"})
+		if err := cmd.Execute(); err == nil || !strings.Contains(err.Error(), "could not determine default --target") {
+			t.Fatalf("expected target resolution error before editor launch, got %v", err)
+		}
+	})
 }
 
-// Exercise the real editor subprocess and preserve the initial text so the
-// request verifies which committed template the picker passed to the editor.
-func writeTemplateEditor(t *testing.T) string {
-	t.Helper()
-	file := filepath.Join(t.TempDir(), "editor")
-	script := "#!/bin/sh\nif [ \"$BKT_TEST_CLEAR\" = 1 ]; then : > \"$1\"; else echo Edited >> \"$1\"; fi\n"
-	if runtime.GOOS == "windows" {
-		file += ".cmd"
-		script = "@echo off\r\nif defined BKT_TEST_CLEAR (type nul > \"%~1\") else (echo Edited>>\"%~1\")\r\n"
+// Run the test executable as the editor so argv and file edits are checked
+// identically on Windows and Unix, without an intervening shell.
+func TestTemplateEditorProcess(t *testing.T) {
+	if os.Getenv("BKT_TEST_EDITOR") != "1" {
+		return
 	}
-	if err := os.WriteFile(file, []byte(script), 0o755); err != nil {
+	args := prTestArgsAfterDoubleDash(os.Args)
+	if len(args) != 3 || args[0] != "--wait" || args[1] != "two words" {
+		t.Fatalf("unexpected editor arguments: %q", args)
+	}
+	body, err := os.ReadFile(args[2])
+	if err != nil {
 		t.Fatal(err)
 	}
-	return file
+	body = append(body, "Edited\n"...)
+	if os.Getenv("BKT_TEST_CLEAR") == "1" {
+		body = nil
+	}
+	if err := os.WriteFile(args[2], body, 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSplitEditorCommand(t *testing.T) {
+	for _, tc := range []struct {
+		command string
+		want    []string
+	}{
+		{"code --wait", []string{"code", "--wait"}},
+		{`"C:\Program Files\Editor\code.exe" --wait`, []string{`C:\Program Files\Editor\code.exe`, "--wait"}},
+		{`vim -c 'set spell' --arg="" ""`, []string{"vim", "-c", "set spell", "--arg=", ""}},
+		{`editor "say \"hello\""`, []string{"editor", `say "hello"`}},
+		{`code --wait "C:\My Files\\"`, []string{"code", "--wait", `C:\My Files\`}},
+		{`editor "unfinished`, nil},
+		{`'' --wait`, nil},
+		{"  ", nil},
+	} {
+		got, err := splitEditorCommand(tc.command)
+		if (err != nil) != (tc.want == nil) || !slices.Equal(got, tc.want) {
+			t.Errorf("splitEditorCommand(%q) = %q, %v; want %q", tc.command, got, err, tc.want)
+		}
+	}
+}
+
+func TestEditorPathEscapes(t *testing.T) {
+	command, path := `editor /tmp/my\ files`, "/tmp/my files"
+	if runtime.GOOS == "windows" {
+		command, path = `editor C:\temp\`, `C:\temp\`
+	}
+	got, err := splitEditorCommand(command)
+	if err != nil || !slices.Equal(got, []string{"editor", path}) {
+		t.Fatalf("splitEditorCommand(%q) = %q, %v", command, got, err)
+	}
 }

@@ -1033,6 +1033,8 @@ In a terminal, choose a committed template from the local source branch
 and edit it before submission. Use --body "" to skip templates. In CI,
 with redirected streams or with structured output, only an explicit
 --pr-template is used and its contents are submitted without editing.
+If a filename matches multiple templates, specify a repository-relative path
+(use ./ for a root file). VISUAL or EDITOR can include arguments such as --wait.
 
 Reviewers can be added with repeatable --reviewer flags.
 --with-default-reviewers merges the repository's configured default reviewers
@@ -1051,7 +1053,7 @@ via the --draft flag.`,
   bkt pr create --title "Add OAuth2 support" --description "Implements RFC 6749"
 
   # Start with a template from the source branch
-  bkt pr create --pr-template pull_request_template.md
+  bkt pr create --pr-template .bitbucket/pull_request_template.md
   bkt pr create -T bugfix.md
 
   # Create with reviewers and close source branch on merge
@@ -1123,10 +1125,10 @@ func runCreate(cmd *cobra.Command, f *cmdutil.Factory, opts *createOptions) erro
 		return fmt.Errorf("--source-project and --source-repo are only supported on Bitbucket Data Center")
 	}
 
-	if err := resolveCreateDescription(cmd, f, opts); err != nil {
+	if err := applyCreateDefaults(cmd.Context(), opts, host); err != nil {
 		return err
 	}
-	if err := applyCreateDefaults(cmd.Context(), opts, host); err != nil {
+	if err := resolveCreateDescription(cmd, f, opts); err != nil {
 		return err
 	}
 
