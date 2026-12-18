@@ -7,7 +7,7 @@ All notable changes to this project will be documented here. The format follows
 ## [Unreleased]
 
 ### Added
-- Choose and edit source-branch description templates in `bkt pr create` or select a file with `-T/--template`. Use `--output-template` for literal output on this command.
+- Choose and edit source-branch description templates in `bkt pr create` or select a file with `-T/--pr-template`.
 
 ## [0.42.8] - 2026-12-15
 ### Fixed

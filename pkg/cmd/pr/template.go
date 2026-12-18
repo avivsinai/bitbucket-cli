@@ -27,15 +27,15 @@ func resolveCreateDescription(cmd *cobra.Command, f *cmdutil.Factory, opts *crea
 	if err != nil {
 		return err
 	}
-	explicit := cmd.Flags().Changed("template") && !strings.Contains(opts.PRTemplate, "{{")
+	explicit := cmd.Flags().Changed("pr-template")
 	if cmd.Flags().Changed("body") || cmd.Flags().Changed("description") {
 		if explicit {
-			return fmt.Errorf("--template cannot be used with --body or --description")
+			return fmt.Errorf("--pr-template cannot be used with --body or --description")
 		}
 		return nil
 	}
 	if explicit && strings.TrimSpace(opts.PRTemplate) == "" {
-		return fmt.Errorf("--template requires a file name")
+		return fmt.Errorf("--pr-template requires a file name")
 	}
 	ios, err := f.Streams()
 	if err != nil {

@@ -30,20 +30,23 @@ func TestCreateTemplateSelection(t *testing.T) {
 	}
 
 	for _, tc := range []struct {
-		name          string
-		args          []string
-		want, wantErr string
+		name                   string
+		args                   []string
+		want, wantOut, wantErr string
 	}{
-		{"no implicit body in scripts", nil, "", ""},
-		{"default file", []string{"--template", "pull_request_template.md"}, "## Summary\n", ""},
-		{"named file", []string{"-T", "fix.md", "--json"}, "## Regression\n", ""},
-		{"other branch", []string{"-T", "fix.md", "--source", "main"}, "", "not found"},
-		{"unknown", []string{"-T", "unknown.md"}, "", "not found"},
-		{"empty", []string{"--template="}, "", "requires a file name"},
-		{"body conflict", []string{"-T", "fix.md", "--body="}, "", "cannot be used"},
-		{"description conflict", []string{"-T", "fix.md", "--description", "text"}, "", "cannot be used"},
-		{"output expression", []string{"--body", "text", "--template", "pr:{{.ID}}"}, "text", ""},
-		{"both templates", []string{"-T", "fix.md", "--output-template", "pr:{{.ID}}"}, "## Regression\n", ""},
+		{"no implicit body in scripts", nil, "", "", ""},
+		{"default file", []string{"--pr-template", "pull_request_template.md"}, "## Summary\n", "", ""},
+		{"named file", []string{"-T", "fix.md", "--json"}, "## Regression\n", "", ""},
+		{"other branch", []string{"-T", "fix.md", "--source", "main"}, "", "", "not found"},
+		{"unknown", []string{"-T", "unknown.md"}, "", "", "not found"},
+		{"empty", []string{"--pr-template="}, "", "", "requires a file name"},
+		{"body conflict", []string{"-T", "fix.md", "--body="}, "", "", "cannot be used"},
+		{"description conflict", []string{"-T", "fix.md", "--description", "text"}, "", "", "cannot be used"},
+		{"literal output", []string{"--template", "created"}, "", "created", ""},
+		{"literal output with body", []string{"--body", "text", "--template", "created"}, "text", "created", ""},
+		{"literal output with template", []string{"--pr-template", "fix.md", "--template", "created"}, "## Regression\n", "created", ""},
+		{"output expression", []string{"--body", "text", "--template", "pr:{{.ID}}"}, "text", "pr:17", ""},
+		{"both templates", []string{"-T", "fix.md", "--template", "pr:{{.ID}}"}, "## Regression\n", "pr:17", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var got *string
@@ -83,8 +86,8 @@ func TestCreateTemplateSelection(t *testing.T) {
 			if *got != tc.want {
 				t.Fatalf("description = %q, want %q", *got, tc.want)
 			}
-			if strings.Contains(strings.Join(tc.args, " "), "{{.ID}}") && !strings.Contains(f.IOStreams.Out.(*strings.Builder).String(), "pr:17") {
-				t.Fatalf("output = %v", f.IOStreams.Out)
+			if out := f.IOStreams.Out.(*strings.Builder).String(); tc.wantOut != "" && out != tc.wantOut {
+				t.Fatalf("output = %q, want %q", out, tc.wantOut)
 			}
 		})
 	}
