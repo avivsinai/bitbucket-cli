@@ -45,7 +45,7 @@ jobs:
         # when secrets were found: fork PRs have a read-only GITHUB_TOKEN
         # without security-events: write, so a clean upload would fail the check.
         if: always() && steps.gitleaks.outputs.report != '' && (steps.gitleaks.outputs.exitcode == 1 || github.event_name != 'pull_request')
-        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4
+        uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4
         with:
           sarif_file: ${{ steps.gitleaks.outputs.report }}
 
