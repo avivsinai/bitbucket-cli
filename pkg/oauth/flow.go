@@ -134,6 +134,12 @@ func RefreshToken(ctx context.Context, refreshToken, clientID, clientSecret, tok
 	if err != nil {
 		return nil, err
 	}
+	// RFC 6749 section 6: a server that does not rotate the refresh token omits
+	// it, and the one just used stays valid. Keep it, or the stored token is
+	// unreadable (Unmarshal requires refresh_token).
+	if tok.RefreshToken == "" {
+		tok.RefreshToken = refreshToken
+	}
 	tok.ClientID = clientID
 	return tok, nil
 }
