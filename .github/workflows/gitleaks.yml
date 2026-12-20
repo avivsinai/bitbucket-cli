@@ -32,7 +32,7 @@ jobs:
 
       - name: Run Gitleaks
         id: gitleaks
-        uses: DariuszPorowski/github-action-gitleaks@a027585cb1f2780aa441f20f4d0aabf8b1a0d90e # v2
+        uses: DariuszPorowski/github-action-gitleaks@5d293909a121be237039c26b6f38bdd4d2bc2bf9 # v2
         with:
           config: .gitleaks.toml
           report_format: sarif
