@@ -32,26 +32,32 @@ func TestCommentAttachments(t *testing.T) {
 		name    string
 		flags   []string
 		failAt  int
+		status  int
 		wantErr string
 	}{
-		{"inline", []string{"--file", "main.go", "--to-line", "7"}, 0, ""},
-		{"reply", []string{"--parent", "23"}, 0, ""},
-		{"draft", []string{"--pending"}, 0, "--pending"},
-		{"bad template", []string{"--template", "{{"}, 0, "parse template"},
-		{"dc", nil, 0, "Cloud"},
-		{"invalid last image", []string{"--attach", bad}, 0, "invalid.png"},
-		{"upload failure", nil, 2, "already uploaded"},
-		{"comment failure", nil, 3, "already uploaded"},
+		{"general", []string{"--json=false"}, 0, 0, ""},
+		{"inline", []string{"--file", "main.go", "--to-line", "7"}, 0, 0, ""},
+		{"reply", []string{"--parent", "23"}, 0, 0, ""},
+		{"draft", []string{"--pending"}, 0, 0, "--pending"},
+		{"bad template", []string{"--template", "{{"}, 0, 0, "parse template"},
+		{"dc", nil, 0, 0, "Cloud"},
+		{"blank text", []string{"--text", " "}, 0, 0, "non-empty"},
+		{"directory", []string{"--attach", dir}, 0, 0, "regular file"},
+		{"missing file", []string{"--attach", filepath.Join(dir, "missing.png")}, 0, 0, "missing.png"},
+		{"invalid last image", []string{"--attach", bad}, 0, 0, "invalid.png"},
+		{"upload rejected", nil, 2, 403, "rejected"},
+		{"comment rejected", nil, 3, 403, "comment rejected"},
+		{"first upload disconnected", nil, 1, 0, "outcome unknown"},
+		{"second upload disconnected", nil, 2, 0, "outcome unknown"},
+		{"gateway failure", nil, 2, 502, "outcome unknown"},
+		{"comment disconnected", nil, 3, 0, "comment outcome unknown"},
+		{"reply posted outside thread", []string{"--parent", "23"}, 3, 201, "comment created (id 99)"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var urls []string
 			calls := 0
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				calls++
-				if calls == tc.failAt {
-					http.Error(w, "denied", http.StatusForbidden)
-					return
-				}
 				switch r.URL.Path {
 				case "/repositories/ws/repo/downloads":
 					file, h, err := r.FormFile("files")
@@ -90,13 +96,34 @@ func TestCommentAttachments(t *testing.T) {
 				default:
 					t.Errorf("unexpected path %s", r.URL.Path)
 				}
+				if calls == tc.failAt {
+					switch tc.status {
+					case 0:
+						// Drop the response after consuming the complete request.
+						panic(http.ErrAbortHandler)
+					case http.StatusCreated:
+						w.WriteHeader(tc.status)
+						_, _ = io.WriteString(w, `{"id":99}`)
+					default:
+						http.Error(w, "failed", tc.status)
+					}
+					return
+				}
 				w.WriteHeader(http.StatusCreated)
 			}))
 			kind := "cloud"
 			if tc.name == "dc" {
 				kind = "dc"
 			}
-			cfg := &config.Config{ActiveContext: "default", Contexts: map[string]*config.Context{"default": {Host: "main", Workspace: "ws", DefaultRepo: "repo"}}, Hosts: map[string]*config.Host{"main": {Kind: kind, BaseURL: server.URL, Username: "u", Token: "t"}}}
+			cfg := &config.Config{
+				ActiveContext: "default",
+				Contexts: map[string]*config.Context{
+					"default": {Host: "main", Workspace: "ws", DefaultRepo: "repo"},
+				},
+				Hosts: map[string]*config.Host{
+					"main": {Kind: kind, BaseURL: server.URL, Username: "u", Token: "t"},
+				},
+			}
 			var stdout, stderr strings.Builder
 			cmd := newCommentCmd(newReviewerTestFactory(cfg, &stdout, &stderr))
 			cmd.PersistentFlags().Bool("json", false, "")
@@ -109,15 +136,30 @@ func TestCommentAttachments(t *testing.T) {
 				if err == nil || !strings.Contains(err.Error(), tc.wantErr) || calls != tc.failAt {
 					t.Fatalf("calls %d, err %v", calls, err)
 				}
-				for _, u := range urls {
-					if !strings.Contains(err.Error(), u) {
-						t.Errorf("missing uploaded URL %s", u)
+				message, confirmed, listed := strings.Cut(err.Error(), "\nFiles already uploaded to Downloads:\n")
+				unknown := strings.Contains(tc.wantErr, "outcome unknown")
+				if strings.Contains(message, "outcome unknown") != unknown || (unknown && !strings.Contains(message, "before retrying")) {
+					t.Errorf("incorrect retry guidance: %v", err)
+				}
+				if tc.failAt == 1 || tc.failAt == 2 {
+					if len(urls) != tc.failAt || strings.Contains(message, urls[tc.failAt-1]) != unknown {
+						t.Fatalf("incorrect attempted upload: %v, URLs %v", err, urls)
 					}
+					urls = urls[:tc.failAt-1]
+				}
+				if listed != (len(urls) > 0) || confirmed != strings.Join(urls, "\n") {
+					t.Errorf("incorrect confirmed uploads: %v, want %v", err, urls)
 				}
 				return
 			}
 			if err != nil {
 				t.Fatal(err)
+			}
+			if tc.name == "general" {
+				if calls != 3 || !strings.Contains(stdout.String(), "Commented on pull request #42") {
+					t.Fatalf("calls %d, output %s", calls, stdout.String())
+				}
+				return
 			}
 			var result struct{ Attachments []struct{ Name, URL string } }
 			if err := json.Unmarshal([]byte(stdout.String()), &result); err != nil || calls != 3 || len(result.Attachments) != 2 {

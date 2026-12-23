@@ -565,6 +565,20 @@ type CommentOptions struct {
 	Pending   bool
 }
 
+// CommentThreadError means the comment was created but the requested reply
+// relationship was not established.
+type CommentThreadError struct {
+	CommentID int
+	ParentID  int
+}
+
+func (e *CommentThreadError) Error() string {
+	return fmt.Sprintf(
+		"comment created (id %d) but Bitbucket did not thread it under parent %d; the parent may not be a valid reply target (e.g. resolved, deleted, or a comment that does not accept replies) — delete the stray comment or retry against a top-level comment",
+		e.CommentID, e.ParentID,
+	)
+}
+
 // CommentPullRequest adds a comment to the pull request.
 // When ParentID > 0, the comment is a threaded reply.
 // When File is set with FromLine or ToLine, the comment targets a specific diff line.
@@ -633,10 +647,7 @@ func (c *Client) createPullRequestComment(ctx context.Context, workspace, repoSl
 	// stubs) return a 2xx with an empty body, which is still a success.
 	if opts.ParentID > 0 && created.ID != 0 {
 		if created.Parent == nil || created.Parent.ID != opts.ParentID {
-			return nil, fmt.Errorf(
-				"comment created (id %d) but Bitbucket did not thread it under parent %d; the parent may not be a valid reply target (e.g. resolved, deleted, or a comment that does not accept replies) — delete the stray comment or retry against a top-level comment",
-				created.ID, opts.ParentID,
-			)
+			return nil, &CommentThreadError{CommentID: created.ID, ParentID: opts.ParentID}
 		}
 	}
 
