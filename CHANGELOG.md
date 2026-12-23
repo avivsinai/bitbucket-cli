@@ -5,6 +5,8 @@ All notable changes to this project will be documented here. The format follows
 [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
+### Added
+- Link the install guide to this project's Repology package entry and clarify same-name packages.
 
 ## [0.43.1] - 2026-12-18
 ### Fixed
