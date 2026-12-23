@@ -35,7 +35,7 @@ bkt pr <command> [flags]
 | [auto-merge](#bkt-pr-auto-merge) | Manage pull request auto-merge *(DC)* | — |
 | [checkout](#bkt-pr-checkout) | Check out the pull request branch | `--branch`, `--project`, `--remote`, `--repo` |
 | [checks](#bkt-pr-checks) | Show build/CI status for a pull request | `--fail-fast`, `--interval`, `--max-interval`, `--project` |
-| [comment](#bkt-pr-comment) | Comment on a pull request | `--file`, `--from-line`, `--parent`, `--pending` |
+| [comment](#bkt-pr-comment) | Comment on a pull request | `--attach`, `--file`, `--from-line`, `--parent` |
 | [comments](#bkt-pr-comments) | List comments on a pull request | `--details`, `--project`, `--repo`, `--state` |
 | [create](#bkt-pr-create) | Create a new pull request | `--body`, `--close-source`, `--description`, `--destination` |
 | [decline](#bkt-pr-decline) | Decline a pull request | `--body`, `--comment`, `--delete-source`, `--project` |
@@ -364,7 +364,11 @@ range of lines on the same side of the diff; --from-line or --to-line is then
 the last line of the range. Data Center needs 9.2 or later for ranges. Use
 --pending to create a draft review comment that is not visible until submitted.
 
-Works on both Data Center and Cloud.
+On Cloud, repeat --attach to append images in order after the required text.
+Uploads require write access to Downloads and a paid plan. Anyone with repository
+access can see the files, which remain after comment deletion. Attachments
+cannot be combined with --pending. Structured output includes attachment names
+and URLs.
 
 ### Usage
 
@@ -376,6 +380,7 @@ bkt pr comment <id> --text <message> [flags]
 
 | Flag | Short | Description |
 |---|---|---|
+| `--attach` |  | Append a PNG, JPEG, GIF or WebP image (Cloud only, repeatable) |
 | `--file` |  | File path in the diff (requires --from-line or --to-line) |
 | `--from-line` |  | Line in the old file (removed/source side) |
 | `--parent` |  | Parent comment ID for threaded replies |
@@ -403,6 +408,9 @@ bkt pr comment <id> --text <message> [flags]
 ```bash
 # Add a general comment
   bkt pr comment 42 --text "Looks good to me"
+
+  # Attach two images to a published Cloud comment
+  bkt pr comment 42 --text "Layout change" --attach before.png --attach after.png
 
   # Reply to an existing comment thread
   bkt pr comment 42 --text "Fixed in the latest push" --parent 1001

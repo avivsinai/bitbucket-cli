@@ -2941,12 +2941,13 @@ func (opts *commentAnchorOptions) validate(cmd *cobra.Command) error {
 
 type commentOptions struct {
 	commentAnchorOptions
-	Workspace string
-	Project   string
-	Repo      string
-	Text      string
-	ParentID  int
-	Pending   bool
+	Workspace   string
+	Project     string
+	Repo        string
+	Text        string
+	Attachments []string
+	ParentID    int
+	Pending     bool
 }
 
 func newCommentCmd(f *cmdutil.Factory) *cobra.Command {
@@ -2961,9 +2962,16 @@ range of lines on the same side of the diff; --from-line or --to-line is then
 the last line of the range. Data Center needs 9.2 or later for ranges. Use
 --pending to create a draft review comment that is not visible until submitted.
 
-Works on both Data Center and Cloud.`,
+On Cloud, repeat --attach to append images in order after the required text.
+Uploads require write access to Downloads and a paid plan. Anyone with repository
+access can see the files, which remain after comment deletion. Attachments
+cannot be combined with --pending. Structured output includes attachment names
+and URLs.`,
 		Example: `  # Add a general comment
   bkt pr comment 42 --text "Looks good to me"
+
+  # Attach two images to a published Cloud comment
+  bkt pr comment 42 --text "Layout change" --attach before.png --attach after.png
 
   # Reply to an existing comment thread
   bkt pr comment 42 --text "Fixed in the latest push" --parent 1001
@@ -2990,6 +2998,14 @@ Works on both Data Center and Cloud.`,
 				return err
 			}
 
+			if len(opts.Attachments) > 0 {
+				if opts.Pending {
+					return fmt.Errorf("--attach cannot be combined with --pending: downloads are visible to everyone with repository access")
+				}
+				if id <= 0 || strings.TrimSpace(opts.Text) == "" {
+					return fmt.Errorf("--attach requires a positive pull request ID and non-empty --text")
+				}
+			}
 			return runComment(cmd, f, id, opts)
 		},
 	}
@@ -2999,6 +3015,7 @@ Works on both Data Center and Cloud.`,
 	cmd.Flags().StringVar(&opts.Repo, "repo", "", "Repository slug override")
 	cmd.Flags().StringVar(&opts.Text, "text", "", "Comment text")
 	cmd.Flags().IntVar(&opts.ParentID, "parent", 0, "Parent comment ID for threaded replies")
+	cmd.Flags().StringArrayVar(&opts.Attachments, "attach", nil, "Append a PNG, JPEG, GIF or WebP image (Cloud only, repeatable)")
 	opts.registerFlags(cmd)
 	cmd.Flags().BoolVar(&opts.Pending, "pending", false, "Create the comment as pending (draft review feedback)")
 	_ = cmd.MarkFlagRequired("text")
@@ -3020,6 +3037,9 @@ func runComment(cmd *cobra.Command, f *cmdutil.Factory, id int, opts *commentOpt
 
 	switch host.Kind {
 	case "dc":
+		if len(opts.Attachments) > 0 {
+			return fmt.Errorf("--attach is only supported on Bitbucket Cloud")
+		}
 		projectKey := cmdutil.FirstNonEmpty(opts.Project, ctxCfg.ProjectKey)
 		repoSlug := cmdutil.FirstNonEmpty(opts.Repo, ctxCfg.DefaultRepo)
 		if projectKey == "" || repoSlug == "" {
@@ -3067,10 +3087,7 @@ func runComment(cmd *cobra.Command, f *cmdutil.Factory, id int, opts *commentOpt
 			return err
 		}
 
-		ctx, cancel := context.WithTimeout(cmd.Context(), 5*time.Second)
-		defer cancel()
-
-		if err := client.CommentPullRequest(ctx, workspace, repoSlug, id, bbcloud.CommentOptions{
+		comment := bbcloud.CommentOptions{
 			Text:      opts.Text,
 			ParentID:  opts.ParentID,
 			File:      opts.File,
@@ -3078,10 +3095,15 @@ func runComment(cmd *cobra.Command, f *cmdutil.Factory, id int, opts *commentOpt
 			ToLine:    opts.ToLine,
 			StartLine: opts.StartLine,
 			Pending:   opts.Pending,
-		}); err != nil {
+		}
+		if len(opts.Attachments) > 0 {
+			return commentWithImages(cmd, ios.Out, client, workspace, repoSlug, id, comment, opts.Attachments)
+		}
+		ctx, cancel := context.WithTimeout(cmd.Context(), 5*time.Second)
+		defer cancel()
+		if err := client.CommentPullRequest(ctx, workspace, repoSlug, id, comment); err != nil {
 			return err
 		}
-
 		msg := "✓ Commented on pull request #%d\n"
 		if opts.Pending {
 			msg = "✓ Pending comment added to pull request #%d\n"
