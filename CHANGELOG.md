@@ -7,6 +7,7 @@ All notable changes to this project will be documented here. The format follows
 ## [Unreleased]
 ### Added
 - Append images to published Bitbucket Cloud PR comments with repeatable `--attach` using repository Downloads (#481).
+- Link the install guide to this project's Repology package entry and clarify same-name packages.
 
 ## [0.43.1] - 2026-12-18
 ### Fixed
