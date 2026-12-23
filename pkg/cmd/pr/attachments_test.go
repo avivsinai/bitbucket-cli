@@ -51,6 +51,8 @@ func TestCommentAttachments(t *testing.T) {
 		{"second upload disconnected", nil, 2, 0, "outcome unknown"},
 		{"gateway failure", nil, 2, 502, "outcome unknown"},
 		{"comment disconnected", nil, 3, 0, "comment outcome unknown"},
+		{"comment timeout", nil, 3, http.StatusRequestTimeout, "comment outcome unknown"},
+		{"output failure", nil, 3, http.StatusCreated, "comment posted but writing output failed"},
 		{"reply posted outside thread", []string{"--parent", "23"}, 3, 201, "comment created (id 99)"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -125,7 +127,11 @@ func TestCommentAttachments(t *testing.T) {
 				},
 			}
 			var stdout, stderr strings.Builder
-			cmd := newCommentCmd(newReviewerTestFactory(cfg, &stdout, &stderr))
+			factory := newReviewerTestFactory(cfg, &stdout, &stderr)
+			if tc.name == "output failure" {
+				factory.IOStreams.Out = failingWriter{}
+			}
+			cmd := newCommentCmd(factory)
 			cmd.PersistentFlags().Bool("json", false, "")
 			cmd.PersistentFlags().String("template", "", "")
 			cmd.SilenceErrors, cmd.SilenceUsage = true, true
@@ -171,5 +177,32 @@ func TestCommentAttachments(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestPlainCloudCommentRejectedWithoutUploading(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/repositories/ws/repo/pullrequests/42/comments" {
+			t.Errorf("unexpected request to %s", r.URL.Path)
+		}
+		http.Error(w, "comment denied", http.StatusForbidden)
+	}))
+	defer server.Close()
+	cfg := &config.Config{
+		ActiveContext: "default",
+		Contexts: map[string]*config.Context{
+			"default": {Host: "main", Workspace: "ws", DefaultRepo: "repo"},
+		},
+		Hosts: map[string]*config.Host{
+			"main": {Kind: "cloud", BaseURL: server.URL, Username: "u", Token: "t"},
+		},
+	}
+	var stdout, stderr strings.Builder
+	cmd := newCommentCmd(newReviewerTestFactory(cfg, &stdout, &stderr))
+	cmd.SilenceErrors, cmd.SilenceUsage = true, true
+	cmd.SetArgs([]string{"42", "--text", "Review"})
+	err := cmd.Execute()
+	if err == nil || !strings.Contains(err.Error(), "403") || strings.Contains(err.Error(), "Downloads") || stdout.Len() != 0 {
+		t.Fatalf("expected the original rejection without attachment output, got %v, stdout %q", err, stdout.String())
 	}
 }
