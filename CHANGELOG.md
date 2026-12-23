@@ -5,9 +5,12 @@ All notable changes to this project will be documented here. The format follows
 [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
+
+## [0.44.0] - 2026-12-23
 ### Added
 - Append images to published Bitbucket Cloud PR comments with repeatable `--attach` using repository Downloads (#481).
 - Link the install guide to this project's Repology package entry and clarify same-name packages.
+
 
 ## [0.43.1] - 2026-12-18
 ### Fixed
@@ -1141,7 +1144,8 @@ All notable changes to this project will be documented here. The format follows
 ## [0.1.0] - 2025-10-26
 - Initial public release of `bkt`.
 
-[Unreleased]: https://github.com/avivsinai/bitbucket-cli/compare/v0.43.1...HEAD
+[Unreleased]: https://github.com/avivsinai/bitbucket-cli/compare/v0.44.0...HEAD
+[0.44.0]: https://github.com/avivsinai/bitbucket-cli/compare/v0.43.1...v0.44.0
 [0.43.1]: https://github.com/avivsinai/bitbucket-cli/compare/v0.43.0...v0.43.1
 [0.43.0]: https://github.com/avivsinai/bitbucket-cli/compare/v0.42.8...v0.43.0
 [0.42.8]: https://github.com/avivsinai/bitbucket-cli/compare/v0.42.7...v0.42.8
