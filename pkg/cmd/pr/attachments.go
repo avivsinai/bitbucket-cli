@@ -1,0 +1,99 @@
+package pr
+
+import (
+	"context"
+	"crypto/rand"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/spf13/cobra"
+
+	"github.com/avivsinai/bitbucket-cli/pkg/bbcloud"
+	"github.com/avivsinai/bitbucket-cli/pkg/cmdutil"
+)
+
+type commentImage struct {
+	Name string `json:"name"`
+	URL  string `json:"url"`
+}
+
+func openCommentImage(path string) (*os.File, string, error) {
+	info, err := os.Stat(path)
+	if err != nil {
+		return nil, "", err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, "", fmt.Errorf("%q is not a regular file", path)
+	}
+	file, err := os.Open(path)
+	if err != nil {
+		return nil, "", err
+	}
+	var header [512]byte
+	n, err := file.ReadAt(header[:], 0)
+	if err != nil && err != io.EOF {
+		_ = file.Close()
+		return nil, "", err
+	}
+	ext := map[string]string{"image/png": ".png", "image/jpeg": ".jpg", "image/gif": ".gif", "image/webp": ".webp"}[http.DetectContentType(header[:n])]
+	if ext == "" {
+		_ = file.Close()
+		return nil, "", fmt.Errorf("%q is not a PNG, JPEG, GIF or WebP image", path)
+	}
+	return file, ext, nil
+}
+
+func commentWithImages(cmd *cobra.Command, out io.Writer, client *bbcloud.Client, workspace, repo string, id int, comment bbcloud.CommentOptions, paths []string) error {
+	if _, err := cmdutil.ResolveOutputSettings(cmd); err != nil {
+		return err
+	}
+	// Keep the validated files open so the uploads read the same files.
+	files := make([]*os.File, len(paths))
+	images := make([]commentImage, len(paths))
+	for i, path := range paths {
+		file, ext, err := openCommentImage(path)
+		if err != nil {
+			return fmt.Errorf("validate --attach: %w", err)
+		}
+		defer file.Close()
+		files[i] = file
+		name := fmt.Sprintf("pr-%d-%s%s", id, rand.Text(), ext)
+		images[i] = commentImage{Name: name, URL: bbcloud.DownloadURL(workspace, repo, name)}
+	}
+
+	ctx, cancel := context.WithTimeout(cmd.Context(), 5*time.Minute)
+	defer cancel()
+	var uploaded []string
+	failure := func(err error) error {
+		if len(uploaded) == 0 {
+			return err
+		}
+		return fmt.Errorf("%w\nFiles already uploaded to Downloads:\n%s", err, strings.Join(uploaded, "\n"))
+	}
+	escape := strings.NewReplacer("\\", "\\\\", "[", "\\[", "]", "\\]", "\r", " ", "\n", " ", "`", "\\`")
+	var body strings.Builder
+	body.WriteString(comment.Text)
+	for i, img := range images {
+		if err := client.UploadDownload(ctx, workspace, repo, img.Name, files[i]); err != nil {
+			return failure(fmt.Errorf("upload %q: %w", paths[i], err))
+		}
+		uploaded = append(uploaded, img.URL)
+		fmt.Fprintf(&body, "\n\n![%s](%s)", escape.Replace(filepath.Base(paths[i])), img.URL)
+	}
+	comment.Text = body.String()
+	if err := client.CommentPullRequest(ctx, workspace, repo, id, comment); err != nil {
+		return failure(fmt.Errorf("post comment: %w", err))
+	}
+	return cmdutil.WriteOutput(cmd, out, struct {
+		ID          int            `json:"pull_request_id"`
+		Attachments []commentImage `json:"attachments"`
+	}{id, images}, func() error {
+		_, err := fmt.Fprintf(out, "✓ Commented on pull request #%d\n", id)
+		return err
+	})
+}

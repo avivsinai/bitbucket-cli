@@ -5,6 +5,8 @@ All notable changes to this project will be documented here. The format follows
 [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
+### Added
+- Append images to published Bitbucket Cloud PR comments with repeatable `--attach` using repository Downloads (#481).
 
 ## [0.43.1] - 2026-12-18
 ### Fixed
