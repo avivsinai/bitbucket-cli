@@ -37,6 +37,7 @@ func TestCommentAttachments(t *testing.T) {
 		{"inline", []string{"--file", "main.go", "--to-line", "7"}, 0, ""},
 		{"reply", []string{"--parent", "23"}, 0, ""},
 		{"draft", []string{"--pending"}, 0, "--pending"},
+		{"bad template", []string{"--template", "{{"}, 0, "parse template"},
 		{"dc", nil, 0, "Cloud"},
 		{"invalid last image", []string{"--attach", bad}, 0, "invalid.png"},
 		{"upload failure", nil, 2, "already uploaded"},
@@ -58,7 +59,7 @@ func TestCommentAttachments(t *testing.T) {
 						t.Error(err)
 						return
 					}
-					defer file.Close()
+					defer func() { _ = file.Close() }()
 					got, err := io.ReadAll(file)
 					if err != nil || !bytes.Equal(got, data.Bytes()) {
 						t.Error("incorrect uploaded bytes")
@@ -91,7 +92,6 @@ func TestCommentAttachments(t *testing.T) {
 				}
 				w.WriteHeader(http.StatusCreated)
 			}))
-			defer server.Close()
 			kind := "cloud"
 			if tc.name == "dc" {
 				kind = "dc"
@@ -100,6 +100,7 @@ func TestCommentAttachments(t *testing.T) {
 			var stdout, stderr strings.Builder
 			cmd := newCommentCmd(newReviewerTestFactory(cfg, &stdout, &stderr))
 			cmd.PersistentFlags().Bool("json", false, "")
+			cmd.PersistentFlags().String("template", "", "")
 			cmd.SilenceErrors, cmd.SilenceUsage = true, true
 			cmd.SetArgs(append([]string{"42", "--text", "Review", "--json", "--attach", first, "--attach", second}, tc.flags...))
 			err := cmd.Execute()

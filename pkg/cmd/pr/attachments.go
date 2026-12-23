@@ -1,6 +1,7 @@
 package pr
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"fmt"
@@ -49,9 +50,6 @@ func openCommentImage(path string) (*os.File, string, error) {
 }
 
 func commentWithImages(cmd *cobra.Command, out io.Writer, client *bbcloud.Client, workspace, repo string, id int, comment bbcloud.CommentOptions, paths []string) error {
-	if _, err := cmdutil.ResolveOutputSettings(cmd); err != nil {
-		return err
-	}
 	// Keep the validated files open so the uploads read the same files.
 	files := make([]*os.File, len(paths))
 	images := make([]commentImage, len(paths))
@@ -60,10 +58,23 @@ func commentWithImages(cmd *cobra.Command, out io.Writer, client *bbcloud.Client
 		if err != nil {
 			return fmt.Errorf("validate --attach: %w", err)
 		}
-		defer file.Close()
+		defer func() { _ = file.Close() }()
 		files[i] = file
 		name := fmt.Sprintf("pr-%d-%s%s", id, rand.Text(), ext)
 		images[i] = commentImage{Name: name, URL: bbcloud.DownloadURL(workspace, repo, name)}
+	}
+
+	// Evaluate templates and jq before any writes to Bitbucket. Only emit
+	// the prepared result once the comment has been published.
+	var result bytes.Buffer
+	if err := cmdutil.WriteOutput(cmd, &result, struct {
+		ID          int            `json:"pull_request_id" yaml:"pull_request_id"`
+		Attachments []commentImage `json:"attachments"`
+	}{id, images}, func() error {
+		_, err := fmt.Fprintf(&result, "✓ Commented on pull request #%d\n", id)
+		return err
+	}); err != nil {
+		return err
 	}
 
 	ctx, cancel := context.WithTimeout(cmd.Context(), 5*time.Minute)
@@ -89,11 +100,8 @@ func commentWithImages(cmd *cobra.Command, out io.Writer, client *bbcloud.Client
 	if err := client.CommentPullRequest(ctx, workspace, repo, id, comment); err != nil {
 		return failure(fmt.Errorf("post comment: %w", err))
 	}
-	return cmdutil.WriteOutput(cmd, out, struct {
-		ID          int            `json:"pull_request_id"`
-		Attachments []commentImage `json:"attachments"`
-	}{id, images}, func() error {
-		_, err := fmt.Fprintf(out, "✓ Commented on pull request #%d\n", id)
-		return err
-	})
+	if _, err := result.WriteTo(out); err != nil {
+		return failure(fmt.Errorf("comment posted but writing output failed: %w", err))
+	}
+	return nil
 }
