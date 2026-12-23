@@ -3,6 +3,7 @@ package bbcloud_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -523,6 +524,10 @@ func TestCommentPullRequestParentThreadingVerification(t *testing.T) {
 			if tt.wantErr {
 				if err == nil {
 					t.Fatalf("expected error, got nil")
+				}
+				var threadErr *bbcloud.CommentThreadError
+				if !errors.As(err, &threadErr) || threadErr.CommentID != 100 || threadErr.ParentID != tt.parentID {
+					t.Fatalf("expected confirmed comment ID 100 and requested parent %d, got %v", tt.parentID, err)
 				}
 				for _, part := range tt.wantErrParts {
 					if !strings.Contains(err.Error(), part) {
