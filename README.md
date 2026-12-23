@@ -49,6 +49,8 @@ Inside a clone, `bkt` takes the workspace or project and the repository from the
 | Debian / Ubuntu | `.deb` from the [latest release](https://github.com/avivsinai/bitbucket-cli/releases/latest) |
 | Any | Archive from the [latest release](https://github.com/avivsinai/bitbucket-cli/releases/latest) |
 
+See [Repology](https://repology.org/project/bitbucket-cli-avivsinai/versions) for packages of this project; packages named `bitbucket-cli` or `bkt` can belong to other projects.
+
 Every install method supports Bitbucket Cloud browser login with no extra setup.
 
 - **Homebrew tap.** `brew install avivsinai/tap/bitbucket-cli` installs the prebuilt release binary, signed with a Developer ID and notarized, instead of Homebrew's source build. Both provide the same `bkt` command, so install only one.
