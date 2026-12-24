@@ -11,6 +11,8 @@ All notable changes to this project will be documented here. The format follows
 ### Fixed
 - `bkt pr checks --wait` exits 1 when a build was stopped or cancelled, and `--fail-fast` stops on it.
 - `bkt pr checks`, `bkt status commit`, and `bkt status pr` read all Data Center build-status pages, so a failed build after the first page is no longer missed.
+- `bkt mcp serve` now refreshes an expired stored Cloud OAuth token at startup, so the documented server restart restores access. If the refresh fails, the server does not start and prints the error.
+
 
 ## [0.44.0] - 2026-12-23
 ### Added
