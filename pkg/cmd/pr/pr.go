@@ -2098,10 +2098,10 @@ func runDiff(cmd *cobra.Command, f *cmdutil.Factory, opts *diffOptions) error {
 			return err
 		}
 
-		ctx, cancel := context.WithTimeout(cmd.Context(), 15*time.Second)
-		defer cancel()
-
 		if opts.Stat {
+			ctx, cancel := context.WithTimeout(cmd.Context(), 15*time.Second)
+			defer cancel()
+
 			stat, err := client.PullRequestDiffStat(ctx, projectKey, repoSlug, opts.ID)
 			if err != nil {
 				return err
@@ -2118,16 +2118,9 @@ func runDiff(cmd *cobra.Command, f *cmdutil.Factory, opts *diffOptions) error {
 			})
 		}
 
-		pager := f.PagerManager()
-		if pager.Enabled() {
-			w, err := pager.Start()
-			if err == nil {
-				defer func() { _ = pager.Stop() }()
-				return client.PullRequestDiff(ctx, projectKey, repoSlug, opts.ID, w)
-			}
-		}
-
-		return client.PullRequestDiff(ctx, projectKey, repoSlug, opts.ID, ios.Out)
+		return f.WithPager(func(w io.Writer) error {
+			return client.PullRequestDiff(cmd.Context(), projectKey, repoSlug, opts.ID, w)
+		})
 
 	case "cloud":
 		workspace := cmdutil.FirstNonEmpty(opts.Workspace, ctxCfg.Workspace)
@@ -2141,10 +2134,10 @@ func runDiff(cmd *cobra.Command, f *cmdutil.Factory, opts *diffOptions) error {
 			return err
 		}
 
-		ctx, cancel := context.WithTimeout(cmd.Context(), 15*time.Second)
-		defer cancel()
-
 		if opts.Stat {
+			ctx, cancel := context.WithTimeout(cmd.Context(), 15*time.Second)
+			defer cancel()
+
 			result, err := client.PullRequestDiffStat(ctx, workspace, repoSlug, opts.ID)
 			if err != nil {
 				return err
@@ -2198,16 +2191,9 @@ func runDiff(cmd *cobra.Command, f *cmdutil.Factory, opts *diffOptions) error {
 			})
 		}
 
-		pager := f.PagerManager()
-		if pager.Enabled() {
-			w, err := pager.Start()
-			if err == nil {
-				defer func() { _ = pager.Stop() }()
-				return client.PullRequestDiff(ctx, workspace, repoSlug, opts.ID, w)
-			}
-		}
-
-		return client.PullRequestDiff(ctx, workspace, repoSlug, opts.ID, ios.Out)
+		return f.WithPager(func(w io.Writer) error {
+			return client.PullRequestDiff(cmd.Context(), workspace, repoSlug, opts.ID, w)
+		})
 
 	default:
 		return fmt.Errorf("unsupported host kind %q", host.Kind)
