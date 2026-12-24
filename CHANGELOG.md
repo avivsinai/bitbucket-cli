@@ -5,6 +5,8 @@ All notable changes to this project will be documented here. The format follows
 [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
+
+## [0.45.0] - 2026-12-24
 ### Security
 - Without `BKT_HOST`, `BKT_TOKEN` goes only to configured hosts and Bitbucket Cloud. `bkt skill install`, `preview`, `update` and `publish --tag` sent it to any host named by a repository URL, skill metadata or a git remote, for example `github.com`. For a Data Center server that is not configured, these commands and `bkt project list --host` now ask you to set `BKT_HOST`. If you ran a `bkt skill` command with `BKT_TOKEN` set and `BKT_HOST` not set, replace that token.
 
@@ -19,6 +21,7 @@ All notable changes to this project will be documented here. The format follows
 - Let `bkt repo downloads upload` and `bkt pr comment --attach` use their full 5-minute limit; an upload that needed more than 30 seconds failed.
 - Stop cutting off large `bkt api` responses after 30 seconds; the limit now applies only while the server sends nothing.
 - Choose the repository from the first git remote that points at the active host (`origin`, `upstream`, then by name). With a GitHub `origin` and a Bitbucket mirror, commands used the context's default repository; without `origin` or `upstream`, they chose a remote at random. `bkt skill publish --tag` follows the same rule.
+
 
 ## [0.44.0] - 2026-12-23
 ### Added
@@ -1158,7 +1161,8 @@ All notable changes to this project will be documented here. The format follows
 ## [0.1.0] - 2025-10-26
 - Initial public release of `bkt`.
 
-[Unreleased]: https://github.com/avivsinai/bitbucket-cli/compare/v0.44.0...HEAD
+[Unreleased]: https://github.com/avivsinai/bitbucket-cli/compare/v0.45.0...HEAD
+[0.45.0]: https://github.com/avivsinai/bitbucket-cli/compare/v0.44.0...v0.45.0
 [0.44.0]: https://github.com/avivsinai/bitbucket-cli/compare/v0.43.1...v0.44.0
 [0.43.1]: https://github.com/avivsinai/bitbucket-cli/compare/v0.43.0...v0.43.1
 [0.43.0]: https://github.com/avivsinai/bitbucket-cli/compare/v0.42.8...v0.43.0
