@@ -5,8 +5,14 @@ All notable changes to this project will be documented here. The format follows
 [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
+### Changed
+- `bkt pr checks --wait` no longer exits 0 when the commit has no builds: it waits 60 seconds for the first build, then exits 8. In a repository without CI, `--wait` now takes 60 seconds and exits 8.
+
 ### Fixed
-- Show the whole diff in `bkt pr diff` and `bkt commit diff` however long you read in the pager; it was cut off after 15 seconds. Quitting the pager early is no longer an error.
+- `bkt pr checks --wait` exits 1 when a build was stopped or cancelled, and `--fail-fast` stops on it.
+- `bkt pr checks`, `bkt status commit`, and `bkt status pr` read all Data Center build-status pages, so a failed build after the first page is no longer missed.
+- `bkt mcp serve` now refreshes an expired stored Cloud OAuth token at startup, so the documented server restart restores access. If the refresh fails, the server does not start and prints the error.
+- `bkt pr diff` and `bkt commit diff` no longer cut off the diff after 15 seconds while you read in the pager. A server that never answers now takes about 2 minutes to fail (4 tries of 30 seconds). Quitting the pager early is no longer an error.
 - Let `bkt repo downloads upload` and `bkt pr comment --attach` use their full 5-minute limit; an upload that needed more than 30 seconds failed.
 - Stop cutting off large `bkt api` responses after 30 seconds; the limit now applies only while the server sends nothing.
 

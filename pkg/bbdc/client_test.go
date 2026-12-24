@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -313,6 +315,33 @@ func TestCommitStatuses(t *testing.T) {
 	}
 	if statuses[0].State != "SUCCESSFUL" {
 		t.Fatalf("expected SUCCESSFUL, got %q", statuses[0].State)
+	}
+}
+
+// Builds after the first page used to be dropped, which hid their failures.
+func TestCommitStatusesReadsAllPages(t *testing.T) {
+	const total, serverPageSize = 30, 25
+	client := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		start, _ := strconv.Atoi(r.URL.Query().Get("start"))
+		end := min(start+serverPageSize, total)
+		values := []map[string]any{}
+		for i := start; i < end; i++ {
+			values = append(values, map[string]any{"state": "SUCCESSFUL", "key": fmt.Sprintf("build-%d", i+1)})
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"values":        values,
+			"isLastPage":    end == total,
+			"nextPageStart": end,
+		})
+	}))
+
+	statuses, err := client.CommitStatuses(context.Background(), "abc123")
+	if err != nil {
+		t.Fatalf("CommitStatuses: %v", err)
+	}
+	if len(statuses) != total || statuses[total-1].Key != "build-30" {
+		t.Fatalf("got %d statuses, want all %d", len(statuses), total)
 	}
 }
 
