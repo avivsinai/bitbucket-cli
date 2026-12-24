@@ -6,6 +6,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/avivsinai/bitbucket-cli/internal/config"
+	"github.com/avivsinai/bitbucket-cli/internal/secret"
 	"github.com/avivsinai/bitbucket-cli/internal/skills/source"
 	"github.com/avivsinai/bitbucket-cli/pkg/cmdutil"
 )
@@ -64,7 +65,9 @@ func resolveArgHost(f *cmdutil.Factory, override, arg string, ref source.RepoRef
 
 	if _, urlHost, err := cmdutil.ResolveHost(f, override, ref.Host); err == nil {
 		return urlHost, nil
-	} else if contextErr != nil {
+	} else if contextErr != nil || secret.TokenFromEnv() != "" {
+		// With BKT_TOKEN set, the error says which host the token is for;
+		// "auth login" would refuse to run.
 		return nil, err
 	}
 

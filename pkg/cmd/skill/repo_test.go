@@ -175,6 +175,17 @@ func TestOpenRepositoryErrors(t *testing.T) {
 	}
 }
 
+func TestOpenRepositoryKeepsEnvTokenFromUnconfiguredHost(t *testing.T) {
+	t.Setenv("BKT_TOKEN", "test-token")
+	t.Setenv("BKT_HOST", "")
+	f := factoryWithHost(t, "dc", "https://bitbucket.example.com", "bitbucket.example.com")
+
+	repo, err := openRepository(commandWithContextFlag(), f, "https://github.com/scm/proj/agent-skills.git")
+	if err == nil || !strings.Contains(err.Error(), "set BKT_HOST") {
+		t.Fatalf("repository = %v, error = %v; want github.com refused with a hint to set BKT_HOST", repo, err)
+	}
+}
+
 func TestKindLabel(t *testing.T) {
 	tests := []struct{ kind, want string }{
 		{"cloud", "Cloud"},

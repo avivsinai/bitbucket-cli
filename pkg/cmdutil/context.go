@@ -138,8 +138,14 @@ func ResolveHost(f *Factory, contextOverride, hostOverride string) (string, *con
 			return "", nil, fmt.Errorf("--host %q: %w", hostIdentifier, envErr)
 		}
 		if envHost != nil {
-			if err := checkEnvTokenScope(configHostKey(envKey, envHost)); err != nil {
+			target := configHostKey(envKey, envHost)
+			if err := checkEnvTokenScope(target); err != nil {
 				return "", nil, err
+			}
+			// The identifier can come from a git remote or a repository URL, so
+			// it alone does not entitle a server to BKT_TOKEN.
+			if strings.TrimSpace(os.Getenv(secret.EnvHost)) == "" && envHost.Kind != "cloud" && !serverConfigured(cfg, target) {
+				return "", nil, fmt.Errorf("host %q is not configured: %w", hostIdentifier, errTokenSetButNoHost)
 			}
 			return envKey, envHost, nil
 		}
@@ -494,6 +500,17 @@ func configHostKey(hostKey string, host *config.Host) string {
 		}
 	}
 	return hostKey
+}
+
+// serverConfigured reports whether any configured host, under its own key or an
+// alias, points at the server with the given key.
+func serverConfigured(cfg *config.Config, server string) bool {
+	for key, host := range cfg.Hosts {
+		if configHostKey(key, host) == server {
+			return true
+		}
+	}
+	return false
 }
 
 // serverKey identifies the server a base URL points at: the lower-case host

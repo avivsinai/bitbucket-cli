@@ -127,7 +127,7 @@ export BKT_HOST=https://bitbucket.org BKT_TOKEN=<access-token> BKT_AUTH_METHOD=b
 bkt pr list
 ```
 
-When `BKT_HOST` is set, `BKT_TOKEN` is used for that host only. The pair wins over an active context that points at another host, and `bkt` refuses to send the token to a different host named with `--context` or `--host`.
+When `BKT_HOST` is set, `BKT_TOKEN` is used for that host only. The pair wins over an active context that points at another host, and `bkt` refuses to send the token to a different host named with `--context` or `--host`. Without `BKT_HOST`, `BKT_TOKEN` is used only for configured hosts and Bitbucket Cloud; a host that only a git remote, a repository URL, or `--host` names does not receive it.
 
 Resource access tokens belong to no user. Commands that need a user identity, such as `bkt pr list --mine` across repositories, still need a user API token or OAuth.
 
@@ -146,7 +146,7 @@ pipelines:
 
 | Variable | Purpose |
 |---|---|
-| `BKT_TOKEN` | Token for every request; bypasses the keychain. |
+| `BKT_TOKEN` | Token for the `BKT_HOST` server or, without `BKT_HOST`, for configured hosts and Bitbucket Cloud; bypasses the keychain. |
 | `BKT_HOST` | Base URL, for example `https://bitbucket.example.com`. `bitbucket.org` selects Cloud. |
 | `BKT_USERNAME` | Username for basic auth. Required for Cloud user API tokens. |
 | `BKT_AUTH_METHOD` | `basic` or `bearer`. Data Center defaults to `bearer` without `BKT_USERNAME`; Cloud defaults to `basic`. |

@@ -5,6 +5,9 @@ All notable changes to this project will be documented here. The format follows
 [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
+### Security
+- Without `BKT_HOST`, `BKT_TOKEN` goes only to configured hosts and Bitbucket Cloud. `bkt skill install`, `preview`, `update` and `publish --tag` sent it to any host named by a repository URL, skill metadata or a git remote, for example `github.com`. For a Data Center server that is not configured, these commands and `bkt project list --host` now ask you to set `BKT_HOST`. If you ran a `bkt skill` command with `BKT_TOKEN` set and `BKT_HOST` not set, replace that token.
+
 ### Changed
 - `bkt pr checks --wait` no longer exits 0 when the commit has no builds: it waits 60 seconds for the first build, then exits 8. In a repository without CI, `--wait` now takes 60 seconds and exits 8.
 
