@@ -77,32 +77,89 @@ func TestExecuteStatusCheckReportsFetchTimeoutWithoutWait(t *testing.T) {
 }
 
 func TestExecuteStatusCheckReturnsErrSilentOnFailedBuilds(t *testing.T) {
-	var stdout bytes.Buffer
-	ios := &iostreams.IOStreams{Out: &stdout, ErrOut: &bytes.Buffer{}}
-	cmd := newStatusCheckTestCommand()
+	for _, state := range []string{"FAILED", "STOPPED", "CANCELLED"} {
+		t.Run(state, func(t *testing.T) {
+			var stdout bytes.Buffer
+			ios := &iostreams.IOStreams{Out: &stdout, ErrOut: &bytes.Buffer{}}
+			cmd := newStatusCheckTestCommand()
 
-	err := executeStatusCheck(&checksResult{
-		ctx: context.Background(),
-		ios: ios,
-		cmd: cmd,
-		opts: &checksOptions{
-			ID:          99,
-			Wait:        true,
-			Interval:    time.Millisecond,
-			MaxInterval: time.Millisecond,
-			waitForPoll: noWaitPoll,
-		},
-		fetchFunc: func() ([]types.CommitStatus, error) {
-			return []types.CommitStatus{{State: "FAILED", Name: "ci"}}, nil
-		},
-		commitSHA: "abc123def456",
-		payload:   map[string]any{},
-	})
-	if !errors.Is(err, cmdutil.ErrSilent) {
-		t.Fatalf("err = %v, want ErrSilent", err)
+			err := executeStatusCheck(&checksResult{
+				ctx: context.Background(),
+				ios: ios,
+				cmd: cmd,
+				opts: &checksOptions{
+					ID:          99,
+					Wait:        true,
+					Interval:    time.Millisecond,
+					MaxInterval: time.Millisecond,
+					waitForPoll: noWaitPoll,
+				},
+				fetchFunc: func() ([]types.CommitStatus, error) {
+					return []types.CommitStatus{{State: "SUCCESSFUL", Name: "lint"}, {State: state, Name: "ci"}}, nil
+				},
+				commitSHA: "abc123def456",
+				payload:   map[string]any{},
+			})
+			if !errors.Is(err, cmdutil.ErrSilent) {
+				t.Fatalf("err = %v, want ErrSilent", err)
+			}
+			if got := stdout.String(); !strings.Contains(got, state) {
+				t.Fatalf("stdout = %q", got)
+			}
+		})
 	}
-	if got := stdout.String(); got == "" || !bytes.Contains([]byte(got), []byte("FAILED")) {
-		t.Fatalf("stdout = %q", got)
+}
+
+// CI often registers its first build some seconds after a push. An empty first
+// poll used to end the wait with exit 0.
+func TestExecuteStatusCheckWaitsForFirstBuild(t *testing.T) {
+	tests := []struct {
+		name       string
+		appearsAt  time.Duration // 0 = no build ever appears
+		wantErr    error
+		wantWaited time.Duration
+		wantStderr string
+	}{
+		{name: "late build fails", appearsAt: 20 * time.Second, wantErr: cmdutil.ErrSilent},
+		{name: "no build ever", wantErr: cmdutil.ErrPending, wantWaited: time.Minute, wantStderr: "No builds found after waiting 1m0s"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var stderr bytes.Buffer
+			var waited time.Duration
+			err := executeStatusCheck(&checksResult{
+				ctx: context.Background(),
+				ios: &iostreams.IOStreams{Out: &bytes.Buffer{}, ErrOut: &stderr},
+				cmd: newStatusCheckTestCommand(),
+				opts: &checksOptions{
+					ID:          42,
+					Wait:        true,
+					Interval:    10 * time.Second,
+					MaxInterval: 2 * time.Minute,
+					waitForPoll: func(_ context.Context, d time.Duration) error {
+						waited += d
+						return nil
+					},
+				},
+				fetchFunc: func() ([]types.CommitStatus, error) {
+					if tt.appearsAt == 0 || waited < tt.appearsAt {
+						return nil, nil
+					}
+					return []types.CommitStatus{{State: "FAILED", Name: "ci"}}, nil
+				},
+				commitSHA: "abc123def456",
+				payload:   map[string]any{},
+			})
+			if !errors.Is(err, tt.wantErr) {
+				t.Fatalf("err = %v, want %v", err, tt.wantErr)
+			}
+			if tt.wantWaited != 0 && waited != tt.wantWaited {
+				t.Fatalf("waited %s, want %s", waited, tt.wantWaited)
+			}
+			if got := stderr.String(); !strings.Contains(got, tt.wantStderr) {
+				t.Fatalf("stderr = %q, want %q", got, tt.wantStderr)
+			}
+		})
 	}
 }
 
