@@ -5,6 +5,10 @@ All notable changes to this project will be documented here. The format follows
 [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
+### Fixed
+- Show the whole diff in `bkt pr diff` and `bkt commit diff` however long you read in the pager; it was cut off after 15 seconds. Quitting the pager early is no longer an error.
+- Let `bkt repo downloads upload` and `bkt pr comment --attach` use their full 5-minute limit; an upload that needed more than 30 seconds failed.
+- Stop cutting off large `bkt api` responses after 30 seconds; the limit now applies only while the server sends nothing.
 
 ## [0.44.0] - 2026-12-23
 ### Added
