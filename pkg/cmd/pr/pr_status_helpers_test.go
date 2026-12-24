@@ -340,6 +340,40 @@ func writePRGitHelper(t *testing.T, target string) {
 	}
 }
 
+// runChecksWaitWithDefaultFlags runs `pr checks 42 --wait` against a Cloud
+// server at baseURL. The clock is fake: a wait only advances elapsed.
+func runChecksWaitWithDefaultFlags(t *testing.T, baseURL string, elapsed *time.Duration) (*cobra.Command, error) {
+	t.Helper()
+	f := &cmdutil.Factory{
+		IOStreams: &iostreams.IOStreams{Out: &bytes.Buffer{}, ErrOut: &bytes.Buffer{}},
+		Config: func() (*config.Config, error) {
+			return &config.Config{
+				ActiveContext: "default",
+				Contexts:      map[string]*config.Context{"default": {Host: "main", Workspace: "ws", DefaultRepo: "repo"}},
+				Hosts:         map[string]*config.Host{"main": {Kind: "cloud", BaseURL: baseURL, Username: "u", Token: "t"}},
+			}, nil
+		},
+	}
+
+	cmd := newChecksCmd(f)
+	cmd.SetContext(context.Background())
+	interval, err := cmd.Flags().GetDuration("interval")
+	if err != nil {
+		t.Fatal(err)
+	}
+	maxInterval, err := cmd.Flags().GetDuration("max-interval")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return cmd, runChecks(cmd, f, &checksOptions{
+		ID: 42, Wait: true, Interval: interval, MaxInterval: maxInterval,
+		waitForPoll: func(_ context.Context, d time.Duration) error {
+			*elapsed += d
+			return nil
+		},
+	})
+}
+
 // The poll interval used to grow to 2 minutes, so --wait reported a finished
 // build up to 2 minutes late. The clock is fake: a poll only advances it.
 func TestChecksWaitPollsOftenEnoughWithDefaultFlags(t *testing.T) {
@@ -361,34 +395,7 @@ func TestChecksWaitPollsOftenEnoughWithDefaultFlags(t *testing.T) {
 		_, _ = fmt.Fprintf(w, `{"values":[{"state":%q,"name":"ci"}]}`, state)
 	}))
 	t.Cleanup(srv.Close)
-	f := &cmdutil.Factory{
-		IOStreams: &iostreams.IOStreams{Out: &bytes.Buffer{}, ErrOut: &bytes.Buffer{}},
-		Config: func() (*config.Config, error) {
-			return &config.Config{
-				ActiveContext: "default",
-				Contexts:      map[string]*config.Context{"default": {Host: "main", Workspace: "ws", DefaultRepo: "repo"}},
-				Hosts:         map[string]*config.Host{"main": {Kind: "cloud", BaseURL: srv.URL, Username: "u", Token: "t"}},
-			}, nil
-		},
-	}
-
-	cmd := newChecksCmd(f)
-	cmd.SetContext(context.Background())
-	interval, err := cmd.Flags().GetDuration("interval")
-	if err != nil {
-		t.Fatal(err)
-	}
-	maxInterval, err := cmd.Flags().GetDuration("max-interval")
-	if err != nil {
-		t.Fatal(err)
-	}
-	err = runChecks(cmd, f, &checksOptions{
-		ID: 42, Wait: true, Interval: interval, MaxInterval: maxInterval,
-		waitForPoll: func(_ context.Context, d time.Duration) error {
-			elapsed += d
-			return nil
-		},
-	})
+	cmd, err := runChecksWaitWithDefaultFlags(t, srv.URL, &elapsed)
 	if err != nil {
 		t.Fatalf("runChecks: %v", err)
 	}
@@ -397,8 +404,33 @@ func TestChecksWaitPollsOftenEnoughWithDefaultFlags(t *testing.T) {
 	}
 
 	// The build is now complete, so this run ends at the first poll.
-	cmd.SetArgs([]string{"42", "--wait", "--interval", "1m"})
+	cmd.SetArgs([]string{"42", "--wait", "--interval", "3m"})
 	if err := cmd.Execute(); err != nil {
 		t.Fatalf("--interval above the default --max-interval: %v", err)
+	}
+}
+
+// With a 30 s cap on the wait after a failed fetch, three attempts span about
+// a minute, and a longer outage late in a build made --wait exit 1.
+func TestChecksWaitSurvivesThreeMinuteOutageWithDefaultFlags(t *testing.T) {
+	const outageStart, outageEnd, buildTime = 15 * time.Minute, 18 * time.Minute, 20 * time.Minute
+	var elapsed time.Duration
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case !strings.HasSuffix(r.URL.Path, "/statuses"):
+			_, _ = io.WriteString(w, `{"id":42,"source":{"commit":{"hash":"abc123def456"}}}`)
+		case elapsed >= outageStart && elapsed < outageEnd:
+			// The HTTP client retries a 5xx with a real sleep, but not a 403.
+			w.WriteHeader(http.StatusForbidden)
+		case elapsed >= buildTime:
+			_, _ = io.WriteString(w, `{"values":[{"state":"SUCCESSFUL","name":"ci"}]}`)
+		default:
+			_, _ = io.WriteString(w, `{"values":[{"state":"INPROGRESS","name":"ci"}]}`)
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	if _, err := runChecksWaitWithDefaultFlags(t, srv.URL, &elapsed); err != nil {
+		t.Fatalf("--wait gave up %s into the build: %v", elapsed.Round(time.Second), err)
 	}
 }

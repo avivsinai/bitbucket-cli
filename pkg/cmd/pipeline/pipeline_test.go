@@ -201,7 +201,7 @@ func TestValidateWaitFlags(t *testing.T) {
 		{"max-interval requires wait", []string{"--max-interval", "1m"}, "--max-interval requires --wait"},
 		{"timeout requires wait", []string{"--timeout", "1m"}, "--timeout requires --wait"},
 		{"max below interval", []string{"--wait", "--interval", "1m", "--max-interval", "5s"}, "--max-interval must be >= --interval"},
-		{"interval above the default cap", []string{"--wait", "--interval", "1m"}, ""},
+		{"interval above the default cap", []string{"--wait", "--interval", "3m"}, ""},
 		{"negative interval", []string{"--wait", "--interval", "-5s"}, "--interval must be positive"},
 	}
 	for _, tt := range tests {
@@ -674,5 +674,39 @@ func TestPipelineWaitPollsOftenEnoughWithDefaultFlags(t *testing.T) {
 	}
 	if longestGap > 35*time.Second || polls > 60 {
 		t.Fatalf("longest gap between polls = %s in %d polls, want at most 35s in at most 60 polls", longestGap.Round(time.Second), polls)
+	}
+}
+
+// With a 30 s cap on the wait after a failed fetch, three attempts span about
+// a minute, and a longer outage late in a build made --wait exit 1.
+func TestPipelineWaitSurvivesThreeMinuteOutageWithDefaultFlags(t *testing.T) {
+	const outageStart, outageEnd, buildTime = 15 * time.Minute, 18 * time.Minute, 20 * time.Minute
+	var elapsed time.Duration
+	cmd := &cobra.Command{Use: "x"}
+	cmd.SetContext(context.Background())
+	w := &waitOptions{waitForPoll: func(_ context.Context, d time.Duration) error {
+		elapsed += d
+		return nil
+	}}
+	addWaitFlags(cmd, w, "")
+	if err := cmd.ParseFlags([]string{"--wait"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := validateWaitFlags(cmd, w); err != nil {
+		t.Fatal(err)
+	}
+	ios := &iostreams.IOStreams{Out: &bytes.Buffer{}, ErrOut: &bytes.Buffer{}}
+	_, timedOut, err := waitForPipeline(cmd, ios, w, pipelineInState("PENDING", "", ""), func(context.Context) (*bbcloud.Pipeline, error) {
+		switch {
+		case elapsed >= outageStart && elapsed < outageEnd:
+			return nil, errors.New("503 Service Unavailable")
+		case elapsed >= buildTime:
+			return pipelineInState("COMPLETED", "SUCCESSFUL", ""), nil
+		default:
+			return pipelineInState("IN_PROGRESS", "", ""), nil
+		}
+	})
+	if err != nil || timedOut {
+		t.Fatalf("--wait gave up %s into the build: timedOut=%v err=%v", elapsed.Round(time.Second), timedOut, err)
 	}
 }

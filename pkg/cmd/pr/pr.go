@@ -3086,6 +3086,10 @@ type checksOptions struct {
 	MaxInterval time.Duration
 	Timeout     time.Duration
 	waitForPoll func(context.Context, time.Duration) error
+
+	// errorMaxInterval raises MaxInterval after a failed fetch. It is zero when
+	// the user set --max-interval.
+	errorMaxInterval time.Duration
 }
 
 func newChecksCmd(f *cmdutil.Factory) *cobra.Command {
@@ -3202,6 +3206,10 @@ func runChecks(cmd *cobra.Command, f *cmdutil.Factory, opts *checksOptions) erro
 		var stop context.CancelFunc
 		ctx, stop = signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 		defer stop()
+
+		if !cmd.Flags().Changed("max-interval") {
+			opts.errorMaxInterval = cmdutil.DefaultMaxErrorPollInterval
+		}
 
 		// Apply timeout if specified
 		if opts.Timeout > 0 {
@@ -3433,7 +3441,7 @@ func pollUntilComplete(
 			// Log error to stderr (doesn't corrupt structured output on stdout)
 			_, _ = fmt.Fprintf(ios.ErrOut, "  ⚠ Error fetching status (attempt %d/%d): %v\n", consecutiveErrors, maxConsecutiveErrors, err)
 			// Use iteration + consecutiveErrors to back off faster on errors
-			errorBackoff := cmdutil.PollInterval(opts.Interval, opts.MaxInterval, iteration+consecutiveErrors)
+			errorBackoff := cmdutil.PollInterval(opts.Interval, max(opts.MaxInterval, opts.errorMaxInterval), iteration+consecutiveErrors)
 			if err := waitForPollInterval(ctx, opts, errorBackoff); err != nil {
 				return nil, err
 			}

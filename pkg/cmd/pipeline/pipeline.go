@@ -46,6 +46,10 @@ type waitOptions struct {
 	MaxInterval time.Duration
 	Timeout     time.Duration
 	waitForPoll func(context.Context, time.Duration) error
+
+	// errorMaxInterval raises MaxInterval after a failed fetch. It is zero when
+	// the user set --max-interval.
+	errorMaxInterval time.Duration
 }
 
 type runOptions struct {
@@ -511,6 +515,7 @@ func validateWaitFlags(cmd *cobra.Command, w *waitOptions) error {
 	}
 	if !cmd.Flags().Changed("max-interval") {
 		w.MaxInterval = max(w.MaxInterval, w.Interval)
+		w.errorMaxInterval = cmdutil.DefaultMaxErrorPollInterval
 	}
 	if w.MaxInterval <= 0 {
 		return fmt.Errorf("--max-interval must be positive")
@@ -598,7 +603,11 @@ func pollPipelineUntilDone(ctx context.Context, ios *iostreams.IOStreams, w *wai
 			return last, nil
 		}
 
-		next := cmdutil.PollInterval(w.Interval, w.MaxInterval, iteration+consecutiveErrors)
+		maxInterval := w.MaxInterval
+		if consecutiveErrors > 0 {
+			maxInterval = max(maxInterval, w.errorMaxInterval)
+		}
+		next := cmdutil.PollInterval(w.Interval, maxInterval, iteration+consecutiveErrors)
 		if !quietPoll {
 			if _, err := fmt.Fprintf(ios.Out, "\n  Waiting for pipeline to complete... (next poll in %s, Ctrl-C to cancel)\n", next.Round(time.Second)); err != nil {
 				return last, err

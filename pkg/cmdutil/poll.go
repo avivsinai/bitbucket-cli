@@ -16,6 +16,10 @@ const pollJitterFraction = 0.15
 // bounds how late the end of a build is reported.
 const DefaultMaxPollInterval = 30 * time.Second
 
+// DefaultMaxErrorPollInterval is the default backoff cap after a failed fetch.
+// It is longer so that the few attempts allowed outlast a short outage.
+const DefaultMaxErrorPollInterval = 2 * time.Minute
+
 // PollInterval computes the next polling interval using exponential backoff with jitter.
 // The formula is: min(baseInterval * multiplier^iteration, maxInterval) ± jitter
 func PollInterval(baseInterval, maxInterval time.Duration, iteration int) time.Duration {

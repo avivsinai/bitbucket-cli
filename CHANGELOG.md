@@ -6,7 +6,7 @@ All notable changes to this project will be documented here. The format follows
 
 ## [Unreleased]
 ### Changed
-- `bkt pr checks --wait`, `bkt pipeline run --wait`, and `bkt pipeline view --wait` now slow down to one poll about every 30 seconds instead of every 2 minutes, so they report the end of a long build sooner. Set `--max-interval 2m` for the old rate. An `--interval` above 30 seconds also raises the maximum when you do not set `--max-interval`.
+- `bkt pr checks --wait`, `bkt pipeline run --wait`, and `bkt pipeline view --wait` now slow down to one poll about every 30 seconds instead of every 2 minutes, so they report the end of a long build sooner. Set `--max-interval 2m` for the old rate. An `--interval` above 30 seconds also raises the maximum when you do not set `--max-interval`. After a failed status request the wait can still grow to 2 minutes, so an outage of about 3 minutes late in a build does not stop the command.
 - `bkt admin logging set` without `--level` and `--async` is now an error.
 - Go package `pkg/bbdc`: `UpdateLoggingConfig` takes the new type `LoggingConfigUpdate` instead of `LoggingConfig`.
 - The MCP tools `bkt_list_pull_requests` and `bkt_list_my_pull_requests` return at most 50 pull requests on Bitbucket Cloud and set `truncated` when there are more.
