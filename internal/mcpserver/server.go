@@ -29,27 +29,32 @@ type Snapshot struct {
 
 // ResolveSnapshot resolves and freezes the served context. contextOverride
 // selects a named context; empty means the active context (or env synthesis).
-func ResolveSnapshot(f *cmdutil.Factory, contextOverride string) (*Snapshot, error) {
-	name, ctx, host, err := cmdutil.ResolveContextStatic(f, contextOverride)
+// An expired stored Cloud OAuth token is refreshed first, so that a restart
+// recovers from token expiry.
+func ResolveSnapshot(ctx context.Context, f *cmdutil.Factory, contextOverride string) (*Snapshot, error) {
+	name, ctxCfg, host, err := cmdutil.ResolveContextStatic(f, contextOverride)
 	if err != nil {
 		return nil, err
 	}
 	if host.Kind != "dc" && host.Kind != "cloud" {
 		return nil, fmt.Errorf("context host kind %q is not supported", host.Kind)
 	}
+	if err := cmdutil.RefreshExpiredCloudOAuth(ctx, host); err != nil {
+		return nil, fmt.Errorf("refresh expired OAuth token: %w", err)
+	}
 
-	scope := ctx.ProjectKey
+	scope := ctxCfg.ProjectKey
 	if host.Kind == "cloud" {
-		scope = ctx.Workspace
+		scope = ctxCfg.Workspace
 	}
 
 	return &Snapshot{
 		ContextName:  name,
 		Platform:     host.Kind,
-		HostLabel:    ctx.Host,
+		HostLabel:    ctxCfg.Host,
 		Host:         *host,
 		DefaultScope: scope,
-		DefaultRepo:  ctx.DefaultRepo,
+		DefaultRepo:  ctxCfg.DefaultRepo,
 	}, nil
 }
 

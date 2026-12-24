@@ -53,8 +53,9 @@ func NewCloudClient(host *config.Host) (*bbcloud.Client, error) {
 }
 
 // RefreshExpiredCloudOAuth refreshes a saved OAuth token before a Cloud
-// mutation that cannot be replayed on 401. Use the resolved host to construct
-// the client after this call so the request uses the new credential.
+// mutation that cannot be replayed on 401, or before the credential is frozen.
+// Use the resolved host to construct the client after this call so the request
+// uses the new credential.
 func RefreshExpiredCloudOAuth(ctx context.Context, host *config.Host) error {
 	if !usesKeyringOAuth(host) || host.OAuthExpiresAt.IsZero() {
 		return nil
