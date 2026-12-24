@@ -5,6 +5,12 @@ All notable changes to this project will be documented here. The format follows
 [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
+### Changed
+- `bkt pr checks --wait` no longer exits 0 when the commit has no builds: it waits 60 seconds for the first build, then exits 8. In a repository without CI, `--wait` now takes 60 seconds and exits 8.
+
+### Fixed
+- `bkt pr checks --wait` exits 1 when a build was stopped or cancelled, and `--fail-fast` stops on it.
+- `bkt pr checks`, `bkt status commit`, and `bkt status pr` read all Data Center build-status pages, so a failed build after the first page is no longer missed.
 
 ## [0.44.0] - 2026-12-23
 ### Added
