@@ -5,6 +5,9 @@ All notable changes to this project will be documented here. The format follows
 [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
+### Fixed
+- `bkt mcp serve` now refreshes an expired stored Cloud OAuth token at startup, so the documented server restart restores access. If the refresh fails, the server does not start and prints the error.
+
 
 ## [0.44.0] - 2026-12-23
 ### Added
