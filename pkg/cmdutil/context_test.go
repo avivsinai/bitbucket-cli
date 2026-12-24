@@ -1,8 +1,10 @@
 package cmdutil
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -248,6 +250,65 @@ func TestResolveContextOverridesProjectFromRemoteSSH(t *testing.T) {
 	}
 	if ctx.DefaultRepo != "sample-app" {
 		t.Fatalf("repo = %q, want %q", ctx.DefaultRepo, "sample-app")
+	}
+}
+
+func TestResolveContextPicksRemoteOfActiveHost(t *testing.T) {
+	const github, bitbucket = "https://github.com/", "https://bitbucket.example.com/scm/"
+	tests := []struct {
+		name    string
+		remotes map[string]string
+		want    string
+	}{
+		{
+			name:    "GitHub origin",
+			remotes: map[string]string{"origin": github + "acme/app", "bitbucket": bitbucket + "TEAM/app"},
+			want:    "TEAM/app",
+		},
+		{
+			name: "no origin or upstream",
+			remotes: map[string]string{
+				"a-github": github + "acme/app", "b-fork": bitbucket + "FORK/app",
+				"c": bitbucket + "C/app", "d": bitbucket + "D/app", "e": bitbucket + "E/app",
+				"f": bitbucket + "F/app", "g": bitbucket + "G/app", "h": bitbucket + "H/app",
+			},
+			want: "FORK/app",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := initGitRepo(t, "")
+			var gitConfig strings.Builder
+			for name, url := range tt.remotes {
+				fmt.Fprintf(&gitConfig, "[remote %q]\n\turl = %s\n", name, url)
+			}
+			if err := os.WriteFile(filepath.Join(dir, ".git", "config"), []byte(gitConfig.String()), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			t.Chdir(dir)
+
+			// Repeat: the choice used to follow random map order.
+			got := map[string]int{}
+			for range 4 {
+				f := newTestFactory(&config.Config{
+					ActiveContext: "dev",
+					Contexts: map[string]*config.Context{
+						"dev": {Host: "bitbucket.example.com", ProjectKey: "DEV", DefaultRepo: "context-default"},
+					},
+					Hosts: map[string]*config.Host{
+						"bitbucket.example.com": {Kind: "dc", BaseURL: "https://bitbucket.example.com", Token: "test-token"},
+					},
+				})
+				_, ctx, _, err := ResolveContext(f, nil, "")
+				if err != nil {
+					t.Fatalf("ResolveContext error: %v", err)
+				}
+				got[ctx.ProjectKey+"/"+ctx.DefaultRepo]++
+			}
+			if len(got) != 1 || got[tt.want] == 0 {
+				t.Fatalf("repositories chosen = %v, want only %s", got, tt.want)
+			}
+		})
 	}
 }
 

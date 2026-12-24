@@ -524,7 +524,7 @@ func publishTag(cmd *cobra.Command, f *cmdutil.Factory, ios *iostreams.IOStreams
 		ctx = context.Background()
 	}
 
-	locator, err := remote.Detect(root)
+	remoteName, locator, err := findPublishRemote(cmd, f, root)
 	if err != nil {
 		return fmt.Errorf("could not determine the Bitbucket repository to publish to: %w", err)
 	}
@@ -552,7 +552,7 @@ func publishTag(cmd *cobra.Command, f *cmdutil.Factory, ios *iostreams.IOStreams
 	}
 
 	// A tag on a commit the remote does not have would be unusable.
-	if err := ensurePushed(ctx, ios, root, commit, repo); err != nil {
+	if err := ensurePushed(ctx, ios, root, remoteName, commit, repo); err != nil {
 		return err
 	}
 
@@ -593,6 +593,23 @@ func publishTag(cmd *cobra.Command, f *cmdutil.Factory, ios *iostreams.IOStreams
 	return nil
 }
 
+// findPublishRemote picks the first remote that points at the active context's
+// host. Without one it takes the first remote that parses, which can name
+// another configured host.
+func findPublishRemote(cmd *cobra.Command, f *cmdutil.Factory, root string) (string, remote.Locator, error) {
+	remotes, err := remote.ListRemotes(root)
+	if err != nil {
+		return "", remote.Locator{}, err
+	}
+	if _, _, host, err := cmdutil.ResolveContextStatic(f, cmdutil.FlagValue(cmd, "context")); err == nil {
+		name, loc, err := remote.Find(remotes, func(loc remote.Locator) bool { return cmdutil.LocatorMatchesHost(host, loc) })
+		if err == nil {
+			return name, loc, nil
+		}
+	}
+	return remote.Find(remotes, func(remote.Locator) bool { return true })
+}
+
 // ensurePublishedFilesCommitted makes validation and tagging refer to the same
 // bytes. The directory can be a repository root or a selected subtree, so only
 // changes inside that directory block publishing.
@@ -627,7 +644,7 @@ func publishRepositoryURL(locator remote.Locator, owner string) string {
 }
 
 // ensurePushed refuses to tag a commit the remote does not have yet.
-func ensurePushed(ctx context.Context, ios *iostreams.IOStreams, root, commit string, repo source.Repository) error {
+func ensurePushed(ctx context.Context, ios *iostreams.IOStreams, root, remoteName, commit string, repo source.Repository) error {
 	_, err := repo.Commit(ctx, commit)
 	if err == nil {
 		return nil
@@ -638,7 +655,7 @@ func ensurePushed(ctx context.Context, ios *iostreams.IOStreams, root, commit st
 	branch, branchErr := gitOutput(ctx, root, "rev-parse", "--abbrev-ref", "HEAD")
 	hint := "push the current branch first"
 	if branchErr == nil && branch != "HEAD" {
-		hint = fmt.Sprintf("run `git push origin %s` first", branch)
+		hint = fmt.Sprintf("run `git push %s %s` first", remoteName, branch)
 	}
 	fmt.Fprintf(ios.ErrOut, "! Commit %s is not on %s.\n", shortSHA(commit), repo.FullName())
 	return fmt.Errorf("cannot tag a commit the remote does not have; %s", hint)

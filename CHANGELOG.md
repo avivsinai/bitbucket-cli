@@ -15,6 +15,7 @@ All notable changes to this project will be documented here. The format follows
 - `bkt pr diff` and `bkt commit diff` no longer cut off the diff after 15 seconds while you read in the pager. A server that never answers now takes about 2 minutes to fail (4 tries of 30 seconds). Quitting the pager early is no longer an error.
 - Let `bkt repo downloads upload` and `bkt pr comment --attach` use their full 5-minute limit; an upload that needed more than 30 seconds failed.
 - Stop cutting off large `bkt api` responses after 30 seconds; the limit now applies only while the server sends nothing.
+- Choose the repository from the first git remote that points at the active host (`origin`, `upstream`, then by name). With a GitHub `origin` and a Bitbucket mirror, commands used the context's default repository; without `origin` or `upstream`, they chose a remote at random. `bkt skill publish --tag` follows the same rule.
 
 ## [0.44.0] - 2026-12-23
 ### Added

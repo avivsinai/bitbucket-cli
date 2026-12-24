@@ -8,7 +8,6 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
-	"sort"
 	"strconv"
 	"strings"
 	"syscall"
@@ -1372,43 +1371,11 @@ func preferredGitRemote(ctx context.Context, host *config.Host) (string, error) 
 		return "", fmt.Errorf("no git remotes found")
 	}
 
-	// Build ordered name list: origin, upstream, then rest.
-	names := orderedRemoteNames(remotes)
-
-	// First pass: find a remote matching the active Bitbucket host.
-	if host != nil {
-		for _, name := range names {
-			for _, rawURL := range remotes[name] {
-				loc, locErr := remote.ParseRemoteLocator(rawURL)
-				if locErr != nil {
-					continue
-				}
-				if cmdutil.LocatorMatchesHost(host, loc) {
-					return name, nil
-				}
-			}
-		}
+	name, _, err := remote.Find(remotes, func(loc remote.Locator) bool { return cmdutil.LocatorMatchesHost(host, loc) })
+	if err != nil {
+		return remotes[0].Name, nil
 	}
-
-	// Second pass: fall back in priority order.
-	return names[0], nil
-}
-
-func orderedRemoteNames(remotes map[string][]string) []string {
-	var names []string
-	for _, preferred := range []string{"origin", "upstream"} {
-		if _, ok := remotes[preferred]; ok {
-			names = append(names, preferred)
-		}
-	}
-	var rest []string
-	for name := range remotes {
-		if name != "origin" && name != "upstream" {
-			rest = append(rest, name)
-		}
-	}
-	sort.Strings(rest)
-	return append(names, rest...)
+	return name, nil
 }
 
 func resolveGitBaseRef(ctx context.Context, targetBranch, remoteName string) (string, error) {

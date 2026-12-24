@@ -576,11 +576,12 @@ func applyRemoteDefaults(ctx *config.Context, host *config.Host) {
 		return
 	}
 
-	loc, err := remote.Detect(wd)
+	remotes, err := remote.ListRemotes(wd)
 	if err != nil {
 		return
 	}
-	if !LocatorMatchesHost(host, loc) {
+	_, loc, err := remote.Find(remotes, func(loc remote.Locator) bool { return LocatorMatchesHost(host, loc) })
+	if err != nil {
 		return
 	}
 

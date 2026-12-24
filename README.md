@@ -35,7 +35,7 @@ bkt pr list --mine
 bkt pr create --title "feat: cache" --source feature/cache --target main
 ```
 
-Inside a clone, `bkt` takes the workspace or project and the repository from the git remote when the remote points at the active context's host.
+Inside a clone, `bkt` takes the workspace or project and the repository from the first git remote that points at the active context's host: `origin`, then `upstream`, then the others by name.
 
 ## Install
 
