@@ -5,10 +5,20 @@ All notable changes to this project will be documented here. The format follows
 [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
-### Fixed
-- Choose the repository from the first git remote that points at the active host (`origin`, `upstream`, then by name). With a GitHub `origin` and a Bitbucket mirror, commands used the context's default repository; without `origin` or `upstream`, they chose a remote at random. `bkt skill publish --tag` follows the same rule.
-- Without `BKT_HOST`, `BKT_TOKEN` goes only to configured hosts and Bitbucket Cloud. `bkt skill install`, `preview`, `update` and `publish --tag` sent it to any host named by a repository URL, skill metadata or a git remote, for example `github.com`. For a Data Center server that is not configured, these commands and `bkt project list --host` now ask you to set `BKT_HOST`.
+### Security
+- Without `BKT_HOST`, `BKT_TOKEN` goes only to configured hosts and Bitbucket Cloud. `bkt skill install`, `preview`, `update` and `publish --tag` sent it to any host named by a repository URL, skill metadata or a git remote, for example `github.com`. For a Data Center server that is not configured, these commands and `bkt project list --host` now ask you to set `BKT_HOST`. If you ran a `bkt skill` command with `BKT_TOKEN` set and `BKT_HOST` not set, replace that token.
 
+### Changed
+- `bkt pr checks --wait` no longer exits 0 when the commit has no builds: it waits 60 seconds for the first build, then exits 8. In a repository without CI, `--wait` now takes 60 seconds and exits 8.
+
+### Fixed
+- `bkt pr checks --wait` exits 1 when a build was stopped or cancelled, and `--fail-fast` stops on it.
+- `bkt pr checks`, `bkt status commit`, and `bkt status pr` read all Data Center build-status pages, so a failed build after the first page is no longer missed.
+- `bkt mcp serve` now refreshes an expired stored Cloud OAuth token at startup, so the documented server restart restores access. If the refresh fails, the server does not start and prints the error.
+- `bkt pr diff` and `bkt commit diff` no longer cut off the diff after 15 seconds while you read in the pager. A server that never answers now takes about 2 minutes to fail (4 tries of 30 seconds). Quitting the pager early is no longer an error.
+- Let `bkt repo downloads upload` and `bkt pr comment --attach` use their full 5-minute limit; an upload that needed more than 30 seconds failed.
+- Stop cutting off large `bkt api` responses after 30 seconds; the limit now applies only while the server sends nothing.
+- Choose the repository from the first git remote that points at the active host (`origin`, `upstream`, then by name). With a GitHub `origin` and a Bitbucket mirror, commands used the context's default repository; without `origin` or `upstream`, they chose a remote at random. `bkt skill publish --tag` follows the same rule.
 
 ## [0.44.0] - 2026-12-23
 ### Added
