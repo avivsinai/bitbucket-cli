@@ -1,6 +1,7 @@
 package cmdutil
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -591,22 +592,41 @@ func TestResolveHostEnvFallbackNoHostsConfigured(t *testing.T) {
 	}
 }
 
-func TestResolveHostEnvFallbackHostOverrideNotFound(t *testing.T) {
-	t.Setenv(secret.EnvToken, "test-token")
-
-	f := newTestFactory(&config.Config{
-		Hosts: map[string]*config.Host{},
-	})
-
-	key, host, err := ResolveHost(f, "", "https://bitbucket.example.com")
-	if err != nil {
-		t.Fatalf("ResolveHost returned error: %v", err)
+func TestResolveHostKeepsEnvTokenFromUnconfiguredHost(t *testing.T) {
+	tests := []struct {
+		name    string
+		envHost string
+		target  string
+		hosts   map[string]*config.Host
+		wantURL string // empty when the token must be refused
+	}{
+		{name: "host nobody configured", target: "github.com"},
+		{name: "host named by BKT_HOST", target: "bitbucket.example.com", envHost: "https://bitbucket.example.com", wantURL: "https://bitbucket.example.com"},
+		{name: "server configured under an alias", target: "bitbucket.example.com", hosts: map[string]*config.Host{
+			"team-b": {Kind: "dc", BaseURL: "https://bitbucket.example.com"},
+		}, wantURL: "https://bitbucket.example.com"},
+		{name: "Bitbucket Cloud", target: "bitbucket.org", wantURL: "https://api.bitbucket.org/2.0"},
 	}
-	if key != "bitbucket.example.com" {
-		t.Errorf("key = %q, want bitbucket.example.com", key)
-	}
-	if host == nil || host.BaseURL != "https://bitbucket.example.com" {
-		t.Errorf("unexpected host: %#v", host)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv(secret.EnvToken, "test-token")
+			t.Setenv(secret.EnvHost, tt.envHost)
+			t.Setenv(secret.EnvAuthMethod, "bearer")
+
+			_, host, err := ResolveHost(newTestFactory(&config.Config{Hosts: tt.hosts}), "", tt.target)
+			if tt.wantURL == "" {
+				if !errors.Is(err, errTokenSetButNoHost) {
+					t.Fatalf("host = %+v, error = %v; want BKT_TOKEN refused with a hint to set BKT_HOST", host, err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("ResolveHost returned error: %v", err)
+			}
+			if host.BaseURL != tt.wantURL || host.Token != "test-token" {
+				t.Errorf("host = %+v, want %s with BKT_TOKEN", host, tt.wantURL)
+			}
+		})
 	}
 }
 
