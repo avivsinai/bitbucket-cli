@@ -5,6 +5,9 @@ All notable changes to this project will be documented here. The format follows
 [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
+### Fixed
+- Choose the repository from the first git remote that points at the active host (`origin`, `upstream`, then by name). With a GitHub `origin` and a Bitbucket mirror, commands used the context's default repository; without `origin` or `upstream`, they chose a remote at random. `bkt skill publish --tag` follows the same rule.
+
 
 ## [0.44.0] - 2026-12-23
 ### Added

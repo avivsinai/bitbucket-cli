@@ -1,6 +1,7 @@
 package remote
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -9,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -30,73 +32,29 @@ type Locator struct {
 	RemoteHost string
 }
 
-// Detect attempts to infer the locator from git remotes.
-func Detect(repoPath string) (Locator, error) {
-	repoPath = strings.TrimSpace(repoPath)
-	if repoPath == "" {
-		repoPath = "."
-	}
-
-	remotes, err := ListRemotes(repoPath)
-	if err != nil {
-		return Locator{}, err
-	}
-	if len(remotes) == 0 {
-		return Locator{}, ErrNoGitRemote
-	}
-
-	var tried []string
-	appendIfMissing := func(values []string, candidate string) []string {
-		for _, v := range values {
-			if v == candidate {
-				return values
-			}
-		}
-		return append(values, candidate)
-	}
-
-	var urls []string
-	for _, name := range []string{"origin", "upstream"} {
-		if candidates, ok := remotes[name]; ok {
-			for _, candidate := range candidates {
-				urls = appendIfMissing(urls, candidate)
-			}
-			tried = append(tried, name)
-		}
-	}
-
-	for name, candidates := range remotes {
-		skipped := false
-		for _, t := range tried {
-			if t == name {
-				skipped = true
-				break
-			}
-		}
-		if skipped {
-			continue
-		}
-		for _, candidate := range candidates {
-			urls = appendIfMissing(urls, candidate)
-		}
-	}
-
-	for _, raw := range urls {
-		loc, err := ParseRemoteLocator(raw)
-		if err != nil {
-			continue
-		}
-		if loc.RepoSlug == "" {
-			continue
-		}
-		return loc, nil
-	}
-
-	return Locator{}, ErrNoGitRemote
+// Remote is a named git remote with its distinct fetch and push URLs.
+type Remote struct {
+	Name string
+	URLs []string
 }
 
-// ListRemotes returns a map of remote names to their URLs by parsing `git remote -v`.
-func ListRemotes(repoPath string) (map[string][]string, error) {
+// Find returns the name and locator of the first remote that match accepts, or
+// ErrNoGitRemote. It parses no further than that remote, because parsing an SSH
+// URL can start `ssh -G`.
+func Find(remotes []Remote, match func(Locator) bool) (string, Locator, error) {
+	for _, r := range remotes {
+		for _, raw := range r.URLs {
+			if loc, err := ParseRemoteLocator(raw); err == nil && match(loc) {
+				return r.Name, loc, nil
+			}
+		}
+	}
+	return "", Locator{}, ErrNoGitRemote
+}
+
+// ListRemotes returns the remotes that `git remote -v` reports: origin, then
+// upstream, then the others by name.
+func ListRemotes(repoPath string) ([]Remote, error) {
 	args := []string{"remote", "-v"}
 	if repoPath != "." && repoPath != "" {
 		args = append([]string{"-C", repoPath}, args...)
@@ -126,7 +84,7 @@ func ListRemotes(repoPath string) (map[string][]string, error) {
 	}
 
 	lines := strings.Split(string(out), "\n")
-	result := make(map[string][]string)
+	var remotes []Remote
 
 	for _, line := range lines {
 		line = strings.TrimSpace(line)
@@ -142,20 +100,31 @@ func ListRemotes(repoPath string) (map[string][]string, error) {
 		name := fields[0]
 		u := fields[1]
 
-		existing := result[name]
-		already := false
-		for _, v := range existing {
-			if v == u {
-				already = true
-				break
-			}
+		i := slices.IndexFunc(remotes, func(r Remote) bool { return r.Name == name })
+		if i == -1 {
+			i = len(remotes)
+			remotes = append(remotes, Remote{Name: name})
 		}
-		if !already {
-			result[name] = append(result[name], u)
+		if !slices.Contains(remotes[i].URLs, u) {
+			remotes[i].URLs = append(remotes[i].URLs, u)
 		}
 	}
 
-	return result, nil
+	slices.SortFunc(remotes, func(a, b Remote) int {
+		return cmp.Or(cmp.Compare(rank(a.Name), rank(b.Name)), cmp.Compare(a.Name, b.Name))
+	})
+	return remotes, nil
+}
+
+func rank(name string) int {
+	switch name {
+	case "origin":
+		return 0
+	case "upstream":
+		return 1
+	default:
+		return 2
+	}
 }
 
 // ParseLocator parses a git remote URL into a Locator containing the host,

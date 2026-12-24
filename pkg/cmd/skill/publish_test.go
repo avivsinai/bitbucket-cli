@@ -11,6 +11,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/avivsinai/bitbucket-cli/internal/config"
 	"github.com/avivsinai/bitbucket-cli/internal/skills/sourcetest"
 )
 
@@ -486,6 +487,32 @@ func TestPublishCreatesTag(t *testing.T) {
 	}
 	if !strings.Contains(stderr.String(), "Next version would be v1.0.1.") {
 		t.Errorf("stderr = %q", stderr)
+	}
+}
+
+func TestPublishUsesRemoteOfActiveHost(t *testing.T) {
+	root, _ := setupTagRepoWithRemote(t, "https://github.com/myteam/agent-skills.git")
+	runGit(t, root, "remote", "add", "bitbucket", "https://bitbucket.org/myteam/agent-skills.git")
+	repo := sourcetest.New("myteam/agent-skills", nil)
+	args := stubRepository(t, repo)
+
+	f, stdout, stderr := newTestFactory(t)
+	f.Config = func() (*config.Config, error) {
+		return &config.Config{
+			ActiveContext: "cloud",
+			Contexts:      map[string]*config.Context{"cloud": {Host: "api.bitbucket.org"}},
+			Hosts: map[string]*config.Host{
+				"api.bitbucket.org": {Kind: "cloud", BaseURL: "https://api.bitbucket.org/2.0", Token: "test-token"},
+			},
+		}, nil
+	}
+	err := runSkill(t, f, stdout, stderr, "publish", root, "--tag", "v1.0.0")
+	if len(*args) != 1 || (*args)[0] != "https://bitbucket.org/myteam/agent-skills.git" {
+		t.Fatalf("repository arguments = %v, want the bitbucket.org remote", *args)
+	}
+	// The commit is not in the repository, so the hint must name that remote.
+	if err == nil || !strings.Contains(err.Error(), "git push bitbucket") {
+		t.Fatalf("error = %v, want a hint to push to the bitbucket remote", err)
 	}
 }
 

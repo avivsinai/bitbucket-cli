@@ -11,7 +11,7 @@ import (
 func TestDetectCloudHTTPS(t *testing.T) {
 	dir := initGitRepo(t, "https://bitbucket.org/workspace/repo.git")
 
-	loc, err := Detect(dir)
+	loc, err := detect(dir)
 	if err != nil {
 		t.Fatalf("Detect() error = %v", err)
 	}
@@ -32,7 +32,7 @@ func TestDetectCloudHTTPS(t *testing.T) {
 func TestDetectCloudSSH(t *testing.T) {
 	dir := initGitRepo(t, "git@bitbucket.org:workspace/repo.git")
 
-	loc, err := Detect(dir)
+	loc, err := detect(dir)
 	if err != nil {
 		t.Fatalf("Detect() error = %v", err)
 	}
@@ -44,7 +44,7 @@ func TestDetectCloudSSH(t *testing.T) {
 func TestDetectDataCenterScm(t *testing.T) {
 	dir := initGitRepo(t, "https://bitbucket.example.com/scm/PROJ/service.git")
 
-	loc, err := Detect(dir)
+	loc, err := detect(dir)
 	if err != nil {
 		t.Fatalf("Detect() error = %v", err)
 	}
@@ -65,7 +65,7 @@ func TestDetectDataCenterScm(t *testing.T) {
 func TestDetectDataCenterProjects(t *testing.T) {
 	dir := initGitRepo(t, "ssh://git@bitbucket.example.com:7999/projects/PROJ/repos/service.git")
 
-	loc, err := Detect(dir)
+	loc, err := detect(dir)
 	if err != nil {
 		t.Fatalf("Detect() error = %v", err)
 	}
@@ -77,7 +77,7 @@ func TestDetectDataCenterProjects(t *testing.T) {
 func TestDetectDataCenterRootSSH(t *testing.T) {
 	dir := initGitRepo(t, "ssh://git@bitbucket.example.com:7999/TEAM/sample-app.git")
 
-	loc, err := Detect(dir)
+	loc, err := detect(dir)
 	if err != nil {
 		t.Fatalf("Detect() error = %v", err)
 	}
@@ -89,7 +89,7 @@ func TestDetectDataCenterRootSSH(t *testing.T) {
 func TestDetectNoRemote(t *testing.T) {
 	dir := initGitRepo(t, "")
 
-	_, err := Detect(dir)
+	_, err := detect(dir)
 	if !errors.Is(err, ErrNoGitRemote) {
 		t.Fatalf("Detect() error = %v, want %v", err, ErrNoGitRemote)
 	}
@@ -98,7 +98,7 @@ func TestDetectNoRemote(t *testing.T) {
 func TestDetectNotGitRepoPreservesUnderlyingError(t *testing.T) {
 	dir := t.TempDir()
 
-	_, err := Detect(dir)
+	_, err := detect(dir)
 	if err == nil {
 		t.Fatal("expected error")
 	}
@@ -142,7 +142,7 @@ func TestDetectResolvesSSHHostAlias(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			dir := initGitRepo(t, tt.remote)
 
-			loc, err := Detect(dir)
+			loc, err := detect(dir)
 			if err != nil {
 				t.Fatalf("Detect() error = %v", err)
 			}
@@ -278,6 +278,16 @@ func stubSSHHostnames(t *testing.T, aliases map[string]string) *int {
 		sshHostCache.Clear()
 	})
 	return &calls
+}
+
+// detect returns the first remote of the repository that parses.
+func detect(dir string) (Locator, error) {
+	remotes, err := ListRemotes(dir)
+	if err != nil {
+		return Locator{}, err
+	}
+	_, loc, err := Find(remotes, func(Locator) bool { return true })
+	return loc, err
 }
 
 func initGitRepo(t *testing.T, remoteURL string) string {
