@@ -149,10 +149,7 @@ func (c *Client) ListRepoPullRequestsPage(ctx context.Context, workspace, repoSl
 		return c.fetchPullRequestsPageForState(ctx, normalized, opts.State)
 	}
 
-	pageLen := opts.Limit
-	if pageLen <= 0 || pageLen > 100 {
-		pageLen = 20
-	}
+	pageLen := pageLenFor(opts.Limit, maxPullRequestPageLen)
 
 	var params []string
 	params = append(params, fmt.Sprintf("pagelen=%d", pageLen))
@@ -957,10 +954,7 @@ func (c *Client) ListPullRequestCommentsPage(ctx context.Context, workspace, rep
 		}
 		path = normalized
 	} else {
-		if limit <= 0 || limit > 100 {
-			limit = 100
-		}
-		path += fmt.Sprintf("?pagelen=%d", limit)
+		path += fmt.Sprintf("?pagelen=%d", pageLenFor(limit, maxPageLen))
 	}
 
 	req, err := c.http.NewRequest(ctx, "GET", path, nil)
@@ -987,10 +981,7 @@ func (c *Client) ListPullRequestComments(ctx context.Context, workspace, repoSlu
 		return nil, fmt.Errorf("workspace and repository slug are required")
 	}
 
-	pageLen := limit
-	if pageLen <= 0 || pageLen > 100 {
-		pageLen = 100
-	}
+	pageLen := pageLenFor(limit, maxPageLen)
 
 	path := fmt.Sprintf("/repositories/%s/%s/pullrequests/%d/comments?pagelen=%d",
 		url.PathEscape(workspace),

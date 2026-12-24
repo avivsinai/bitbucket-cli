@@ -3147,6 +3147,9 @@ timed out with builds still pending, 130 = interrupted.`,
 				if opts.Interval <= 0 {
 					return fmt.Errorf("--interval must be positive")
 				}
+				if !cmd.Flags().Changed("max-interval") {
+					opts.MaxInterval = max(opts.MaxInterval, opts.Interval)
+				}
 				if opts.MaxInterval <= 0 {
 					return fmt.Errorf("--max-interval must be positive")
 				}
@@ -3166,7 +3169,7 @@ timed out with builds still pending, 130 = interrupted.`,
 	cmd.Flags().BoolVar(&opts.Wait, "wait", false, "Wait for all builds to complete")
 	cmd.Flags().BoolVar(&opts.FailFast, "fail-fast", false, "Exit immediately when a check fails (requires --wait)")
 	cmd.Flags().DurationVar(&opts.Interval, "interval", 10*time.Second, "Initial polling interval when using --wait")
-	cmd.Flags().DurationVar(&opts.MaxInterval, "max-interval", 2*time.Minute, "Maximum polling interval (backoff cap)")
+	cmd.Flags().DurationVar(&opts.MaxInterval, "max-interval", cmdutil.DefaultMaxPollInterval, "Maximum polling interval (backoff cap)")
 	cmd.Flags().DurationVar(&opts.Timeout, "timeout", 30*time.Minute, "Maximum time to wait for builds (0 for no timeout)")
 
 	return cmd

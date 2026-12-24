@@ -638,7 +638,7 @@ List pull requests related to the authenticated user across repositories. Role i
     },
     "limit": {
       "type": "integer",
-      "description": "maximum pull requests to return; defaults to 25 and is capped at 100"
+      "description": "maximum pull requests to return; defaults to 25 and is capped at 100 (50 on Bitbucket Cloud)"
     }
   },
   "additionalProperties": false
@@ -1027,7 +1027,7 @@ List pull requests in one repository from the pinned Bitbucket context. State an
     },
     "limit": {
       "type": "integer",
-      "description": "maximum pull requests to return; defaults to 25 and is capped at 100"
+      "description": "maximum pull requests to return; defaults to 25 and is capped at 100 (50 on Bitbucket Cloud)"
     }
   },
   "additionalProperties": false

@@ -237,6 +237,51 @@ func TestWebhookListCloud(t *testing.T) {
 	})
 }
 
+// The list used to stop after the first page without a warning.
+func TestWebhookListReadsAllPages(t *testing.T) {
+	tests := []struct {
+		name   string
+		config func(string) *config.Config
+		pages  map[string]string // page or start parameter -> response
+	}{
+		{"cloud", cloudConfig, map[string]string{
+			"":  `{"values":[{"uuid":"{a}","url":"https://ci.example.com/1"}],"next":"%s/repositories/myworkspace/my-repo/hooks?page=2"}`,
+			"2": `{"values":[{"uuid":"{b}","url":"https://ci.example.com/2"}]}`,
+		}},
+		{"data center", dcConfig, map[string]string{
+			"0":  `{"values":[{"id":1,"url":"https://ci.example.com/1"}],"isLastPage":false,"nextPageStart":25}`,
+			"25": `{"values":[{"id":2,"url":"https://ci.example.com/2"}],"isLastPage":true}`,
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var srv *httptest.Server
+			srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				page := r.URL.Query().Get("page")
+				if tt.name == "data center" {
+					page = cmdutil.FirstNonEmpty(r.URL.Query().Get("start"), "0")
+				}
+				body, ok := tt.pages[page]
+				if !ok {
+					t.Errorf("unexpected request %s", r.URL)
+				}
+				_, _ = io.WriteString(w, strings.Replace(body, "%s", srv.URL, 1))
+			}))
+			t.Cleanup(srv.Close)
+
+			stdout, stderr, err := runCLI(t, tt.config(srv.URL), "webhook", "list")
+			if err != nil {
+				t.Fatalf("unexpected error: %v (stderr=%s)", err, stderr)
+			}
+			for _, want := range []string{"https://ci.example.com/1", "https://ci.example.com/2"} {
+				if !strings.Contains(stdout, want) {
+					t.Errorf("webhook %s missing from output:\n%s", want, stdout)
+				}
+			}
+		})
+	}
+}
+
 func TestWebhookCreate(t *testing.T) {
 	t.Run("creates data center webhook", func(t *testing.T) {
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

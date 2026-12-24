@@ -35,15 +35,13 @@ func (c *Client) ListProjectReviewerGroups(ctx context.Context, projectKey strin
 		return nil, fmt.Errorf("project key is required")
 	}
 
-	const defaultPageSize = 25
-
 	var (
 		start = 0
 		found []ProjectReviewerGroup
 	)
 
 	for {
-		pageSize := defaultPageSize
+		pageSize := maxPageSize
 		if limit > 0 {
 			remaining := limit - len(found)
 			if remaining <= 0 {

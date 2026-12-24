@@ -194,6 +194,22 @@ func LooksLikeAccountID(s string) bool {
 	return accountIDPattern.MatchString(strings.TrimSpace(s))
 }
 
+// Page size limits. Bitbucket Cloud allows 100 items on most lists; 50 is the
+// highest value known to be safe for pull request lists.
+const (
+	maxPageLen            = 100
+	maxPullRequestPageLen = 50
+)
+
+// pageLenFor returns the page size for a list of at most limit items, where
+// limit <= 0 means all items.
+func pageLenFor(limit, maximum int) int {
+	if limit <= 0 || limit > maximum {
+		return maximum
+	}
+	return limit
+}
+
 // PipelinePage encapsulates paginated pipeline results.
 type PipelinePage struct {
 	Values []Pipeline `json:"values"`
@@ -206,10 +222,7 @@ func (c *Client) ListPipelines(ctx context.Context, workspace, repoSlug string, 
 		return nil, fmt.Errorf("workspace and repository slug are required")
 	}
 
-	pageLen := limit
-	if pageLen <= 0 || pageLen > 100 {
-		pageLen = 20
-	}
+	pageLen := pageLenFor(limit, maxPageLen)
 
 	path := fmt.Sprintf("/repositories/%s/%s/pipelines/?pagelen=%d&sort=-created_on",
 		url.PathEscape(workspace),
@@ -274,10 +287,7 @@ type RepositoriesPage struct {
 
 // ListRepositories enumerates repositories for the workspace.
 func (c *Client) ListRepositories(ctx context.Context, workspace string, limit int) ([]Repository, error) {
-	pageLen := limit
-	if pageLen <= 0 || pageLen > 100 {
-		pageLen = 20
-	}
+	pageLen := pageLenFor(limit, maxPageLen)
 
 	var repos []Repository
 	next := ""
@@ -319,10 +329,7 @@ func (c *Client) ListRepositoriesPage(ctx context.Context, workspace string, lim
 		}
 		path = normalized
 	} else {
-		if limit <= 0 || limit > 100 {
-			limit = 20
-		}
-		path = fmt.Sprintf("%s?pagelen=%d", endpoint, limit)
+		path = fmt.Sprintf("%s?pagelen=%d", endpoint, pageLenFor(limit, maxPageLen))
 	}
 
 	req, err := c.http.NewRequest(ctx, "GET", path, nil)
@@ -729,10 +736,11 @@ func (c *Client) CommitStatuses(ctx context.Context, workspace, repoSlug, commit
 		return nil, fmt.Errorf("commit SHA is required")
 	}
 
-	path := fmt.Sprintf("/repositories/%s/%s/commit/%s/statuses",
+	path := fmt.Sprintf("/repositories/%s/%s/commit/%s/statuses?pagelen=%d",
 		url.PathEscape(workspace),
 		url.PathEscape(repoSlug),
 		url.PathEscape(commit),
+		maxPageLen,
 	)
 
 	var statuses []CommitStatus
@@ -795,10 +803,7 @@ func (c *Client) CommitStatusesPage(ctx context.Context, workspace, repoSlug, co
 		}
 		path = normalized
 	} else {
-		if limit <= 0 || limit > 100 {
-			limit = 100
-		}
-		path += fmt.Sprintf("?pagelen=%d", limit)
+		path += fmt.Sprintf("?pagelen=%d", pageLenFor(limit, maxPageLen))
 	}
 
 	req, err := c.http.NewRequest(ctx, "GET", path, nil)
@@ -850,10 +855,7 @@ func (c *Client) ListWorkspacePullRequestsPage(ctx context.Context, workspace, u
 		}
 		path = normalized
 	} else {
-		pageLen := opts.Limit
-		if pageLen <= 0 || pageLen > 100 {
-			pageLen = 20
-		}
+		pageLen := pageLenFor(opts.Limit, maxPullRequestPageLen)
 
 		var params []string
 		params = append(params, fmt.Sprintf("pagelen=%d", pageLen))

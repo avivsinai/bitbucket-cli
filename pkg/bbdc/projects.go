@@ -7,15 +7,13 @@ import (
 
 // ListProjects enumerates projects visible to the authenticated user.
 func (c *Client) ListProjects(ctx context.Context, limit int) ([]Project, error) {
-	const defaultPageSize = 25
-
 	var (
 		start = 0
 		found []Project
 	)
 
 	for {
-		pageSize := defaultPageSize
+		pageSize := maxPageSize
 		if limit > 0 {
 			remaining := limit - len(found)
 			if remaining <= 0 {

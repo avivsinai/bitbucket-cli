@@ -711,3 +711,77 @@ func TestResolveUserReturnsSearchError(t *testing.T) {
 		})
 	}
 }
+
+// Data Center lists used to read pages of 25 whatever limit was asked for.
+func TestListsRequestTheLargestPageForLargeLimits(t *testing.T) {
+	const total = 250
+	ctx := context.Background()
+	repos := func(c *Client, limit int) (int, error) {
+		got, err := c.ListRepositories(ctx, "PROJ", limit)
+		return len(got), err
+	}
+	projects := func(c *Client, limit int) (int, error) {
+		got, err := c.ListProjects(ctx, limit)
+		return len(got), err
+	}
+	reviewerGroups := func(c *Client, limit int) (int, error) {
+		got, err := c.ListProjectReviewerGroups(ctx, "PROJ", limit)
+		return len(got), err
+	}
+	branches := func(c *Client, limit int) (int, error) {
+		got, err := c.ListBranches(ctx, "PROJ", "repo", BranchListOptions{Limit: limit})
+		return len(got), err
+	}
+	repoPRs := func(c *Client, limit int) (int, error) {
+		got, err := c.ListPullRequests(ctx, "PROJ", "repo", "OPEN", limit)
+		return len(got), err
+	}
+	dashboardPRs := func(c *Client, limit int) (int, error) {
+		got, err := c.ListDashboardPullRequests(ctx, DashboardPullRequestsOptions{Limit: limit})
+		return len(got), err
+	}
+
+	tests := []struct {
+		name         string
+		list         func(*Client, int) (int, error)
+		limit        int
+		wantItems    int
+		wantRequests int
+	}{
+		{"repositories all", repos, 0, total, 3},
+		{"repositories 100", repos, 100, 100, 1},
+		{"projects all", projects, 0, total, 3},
+		{"projects 100", projects, 100, 100, 1},
+		{"reviewer groups all", reviewerGroups, 0, total, 3},
+		{"reviewer groups 100", reviewerGroups, 100, 100, 1},
+		{"branches all", branches, 0, total, 3},
+		{"pull requests all", repoPRs, 0, total, 3},
+		{"pull requests 100", repoPRs, 100, 100, 1},
+		{"dashboard pull requests all", dashboardPRs, 0, total, 3},
+		{"dashboard pull requests 100", dashboardPRs, 100, 100, 1},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			requests := 0
+			client := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				requests++
+				limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+				start, _ := strconv.Atoi(r.URL.Query().Get("start"))
+				end := min(start+limit, total)
+				_ = json.NewEncoder(w).Encode(paged[struct{}]{
+					Values:        make([]struct{}, end-start),
+					IsLastPage:    end == total,
+					NextPageStart: end,
+				})
+			}))
+
+			items, err := tt.list(client, tt.limit)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if items != tt.wantItems || requests != tt.wantRequests {
+				t.Fatalf("limit %d: %d items in %d requests, want %d items in %d requests", tt.limit, items, requests, tt.wantItems, tt.wantRequests)
+			}
+		})
+	}
+}

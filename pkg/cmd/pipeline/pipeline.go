@@ -491,7 +491,7 @@ func runPipelineView(cmd *cobra.Command, f *cmdutil.Factory, opts *viewOptions) 
 func addWaitFlags(cmd *cobra.Command, w *waitOptions, waitHelp string) {
 	cmd.Flags().BoolVar(&w.Wait, "wait", false, waitHelp)
 	cmd.Flags().DurationVar(&w.Interval, "interval", 10*time.Second, "Initial polling interval when using --wait")
-	cmd.Flags().DurationVar(&w.MaxInterval, "max-interval", 2*time.Minute, "Maximum polling interval (backoff cap)")
+	cmd.Flags().DurationVar(&w.MaxInterval, "max-interval", cmdutil.DefaultMaxPollInterval, "Maximum polling interval (backoff cap)")
 	cmd.Flags().DurationVar(&w.Timeout, "timeout", 30*time.Minute, "Maximum time to wait for the pipeline (0 for no timeout)")
 }
 
@@ -508,6 +508,9 @@ func validateWaitFlags(cmd *cobra.Command, w *waitOptions) error {
 	}
 	if w.Interval <= 0 {
 		return fmt.Errorf("--interval must be positive")
+	}
+	if !cmd.Flags().Changed("max-interval") {
+		w.MaxInterval = max(w.MaxInterval, w.Interval)
 	}
 	if w.MaxInterval <= 0 {
 		return fmt.Errorf("--max-interval must be positive")

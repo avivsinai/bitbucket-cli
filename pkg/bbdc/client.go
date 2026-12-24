@@ -154,6 +154,19 @@ type Ref struct {
 // Type alias to shared types.CommitStatus for backward compatibility.
 type CommitStatus = types.CommitStatus
 
+// maxPageSize is the page size for lists without a smaller limit. A server that
+// caps pages lower stays correct because the lists follow nextPageStart.
+const maxPageSize = 100
+
+// pageSizeFor returns the page size for a list of at most limit items, where
+// limit <= 0 means all items.
+func pageSizeFor(limit int) int {
+	if limit <= 0 || limit > maxPageSize {
+		return maxPageSize
+	}
+	return limit
+}
+
 type paged[T any] struct {
 	Size          int  `json:"size"`
 	Limit         int  `json:"limit"`
@@ -278,15 +291,13 @@ func (u User) Matches(identifier string) bool {
 
 // ListRepositories enumerates repositories for a project, handling pagination.
 func (c *Client) ListRepositories(ctx context.Context, projectKey string, limit int) ([]Repository, error) {
-	const defaultPageSize = 25
-
 	var (
 		start = 0
 		found []Repository
 	)
 
 	for {
-		pageSize := defaultPageSize
+		pageSize := maxPageSize
 		if limit > 0 {
 			remaining := limit - len(found)
 			if remaining <= 0 {
@@ -324,9 +335,7 @@ func (c *Client) ListRepositoriesPage(ctx context.Context, projectKey string, li
 	if projectKey == "" {
 		return nil, fmt.Errorf("project key is required")
 	}
-	if limit <= 0 || limit > 100 {
-		limit = 25
-	}
+	limit = pageSizeFor(limit)
 
 	u := fmt.Sprintf("/rest/api/1.0/projects/%s/repos?limit=%d&start=%d", url.PathEscape(projectKey), limit, start)
 	req, err := c.http.NewRequest(ctx, "GET", u, nil)
@@ -389,7 +398,7 @@ type RepoPullRequestsOptions struct {
 	State    string
 	Role     string // AUTHOR or REVIEWER
 	Username string
-	Limit    int // page size; <=0 or >100 uses the default
+	Limit    int // page size; <=0 or >100 uses the maximum, 100
 	Start    int // page offset as returned in NextStart
 }
 
@@ -435,10 +444,7 @@ func (c *Client) ListRepoPullRequestsPage(ctx context.Context, projectKey, repoS
 }
 
 func repoPullRequestParams(opts RepoPullRequestsOptions) ([]string, error) {
-	pageSize := opts.Limit
-	if pageSize <= 0 || pageSize > 100 {
-		pageSize = 25
-	}
+	pageSize := pageSizeFor(opts.Limit)
 
 	params := []string{fmt.Sprintf("limit=%d", pageSize)}
 	if opts.State != "" {
@@ -474,13 +480,11 @@ func (c *Client) ListPullRequests(ctx context.Context, projectKey, repoSlug, sta
 // and terminates on the last or an empty page. opts.Start is the initial page
 // offset.
 func (c *Client) ListPullRequestsWithOptions(ctx context.Context, projectKey, repoSlug string, opts RepoPullRequestsOptions) ([]PullRequest, error) {
-	const defaultPageSize = 25
-
 	var all []PullRequest
 	start := opts.Start
 
 	for {
-		pageSize := defaultPageSize
+		pageSize := maxPageSize
 		if opts.Limit > 0 {
 			remaining := opts.Limit - len(all)
 			if remaining <= 0 {
@@ -522,7 +526,7 @@ func (c *Client) CommitStatuses(ctx context.Context, sha string) ([]CommitStatus
 	statuses := []CommitStatus{}
 	start := 0
 	for {
-		page, err := c.CommitStatusesPage(ctx, sha, 100, start)
+		page, err := c.CommitStatusesPage(ctx, sha, maxPageSize, start)
 		if err != nil {
 			return nil, err
 		}
@@ -548,9 +552,7 @@ func (c *Client) CommitStatusesPage(ctx context.Context, sha string, limit, star
 	if sha == "" {
 		return nil, fmt.Errorf("commit SHA is required")
 	}
-	if limit <= 0 || limit > 100 {
-		limit = 25
-	}
+	limit = pageSizeFor(limit)
 	if start < 0 {
 		return nil, fmt.Errorf("page start must not be negative")
 	}
@@ -584,10 +586,7 @@ type DashboardPullRequestsOptions struct {
 // user's dashboard pull requests; the role filter (AUTHOR, REVIEWER,
 // PARTICIPANT) is encoded upstream.
 func (c *Client) ListDashboardPullRequestsPage(ctx context.Context, opts DashboardPullRequestsOptions, start int) (*PullRequestsPage, error) {
-	pageSize := opts.Limit
-	if pageSize <= 0 || pageSize > 100 {
-		pageSize = 25
-	}
+	pageSize := pageSizeFor(opts.Limit)
 
 	params := []string{fmt.Sprintf("limit=%d", pageSize)}
 	if opts.State != "" {
@@ -620,15 +619,13 @@ func (c *Client) ListDashboardPullRequestsPage(ctx context.Context, opts Dashboa
 
 // ListDashboardPullRequests lists pull requests for the authenticated user across all repositories.
 func (c *Client) ListDashboardPullRequests(ctx context.Context, opts DashboardPullRequestsOptions) ([]PullRequest, error) {
-	const defaultPageSize = 25
-
 	var (
 		start = 0
 		all   []PullRequest
 	)
 
 	for {
-		pageSize := defaultPageSize
+		pageSize := maxPageSize
 		if opts.Limit > 0 {
 			remaining := opts.Limit - len(all)
 			if remaining <= 0 {

@@ -31,9 +31,16 @@ func (c *Client) GetLoggingConfig(ctx context.Context) (*LoggingConfig, error) {
 	return &cfg, nil
 }
 
+// LoggingConfigUpdate holds the logging settings to change. Fields that are not
+// set are left out of the request.
+type LoggingConfigUpdate struct {
+	Level string `json:"level,omitempty"`
+	Async *bool  `json:"async,omitempty"`
+}
+
 // UpdateLoggingConfig updates logging level/async mode.
-func (c *Client) UpdateLoggingConfig(ctx context.Context, cfg LoggingConfig) error {
-	req, err := c.http.NewRequest(ctx, "PUT", "/rest/api/1.0/admin/logs/settings", cfg)
+func (c *Client) UpdateLoggingConfig(ctx context.Context, update LoggingConfigUpdate) error {
+	req, err := c.http.NewRequest(ctx, "PUT", "/rest/api/1.0/admin/logs/settings", update)
 	if err != nil {
 		return err
 	}

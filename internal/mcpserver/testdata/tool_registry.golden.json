@@ -609,7 +609,7 @@
           },
           "limit": {
             "type": "integer",
-            "description": "maximum pull requests to return; defaults to 25 and is capped at 100"
+            "description": "maximum pull requests to return; defaults to 25 and is capped at 100 (50 on Bitbucket Cloud)"
           }
         },
         "additionalProperties": false
@@ -997,7 +997,7 @@
           },
           "limit": {
             "type": "integer",
-            "description": "maximum pull requests to return; defaults to 25 and is capped at 100"
+            "description": "maximum pull requests to return; defaults to 25 and is capped at 100 (50 on Bitbucket Cloud)"
           }
         },
         "additionalProperties": false

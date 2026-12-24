@@ -118,10 +118,7 @@ func (c *Client) ListTags(ctx context.Context, workspace, repoSlug string, limit
 	if workspace == "" || repoSlug == "" {
 		return nil, fmt.Errorf("workspace and repository slug are required")
 	}
-	pageLen := limit
-	if pageLen <= 0 || pageLen > 100 {
-		pageLen = 100
-	}
+	pageLen := pageLenFor(limit, maxPageLen)
 
 	apiPath := fmt.Sprintf("/repositories/%s/%s/refs/tags?sort=-target.date&pagelen=%d",
 		url.PathEscape(workspace),
