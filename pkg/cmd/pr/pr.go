@@ -2065,10 +2065,10 @@ func runDiff(cmd *cobra.Command, f *cmdutil.Factory, opts *diffOptions) error {
 			return err
 		}
 
-		ctx, cancel := context.WithTimeout(cmd.Context(), 15*time.Second)
-		defer cancel()
-
 		if opts.Stat {
+			ctx, cancel := context.WithTimeout(cmd.Context(), 15*time.Second)
+			defer cancel()
+
 			stat, err := client.PullRequestDiffStat(ctx, projectKey, repoSlug, opts.ID)
 			if err != nil {
 				return err
@@ -2085,16 +2085,9 @@ func runDiff(cmd *cobra.Command, f *cmdutil.Factory, opts *diffOptions) error {
 			})
 		}
 
-		pager := f.PagerManager()
-		if pager.Enabled() {
-			w, err := pager.Start()
-			if err == nil {
-				defer func() { _ = pager.Stop() }()
-				return client.PullRequestDiff(ctx, projectKey, repoSlug, opts.ID, w)
-			}
-		}
-
-		return client.PullRequestDiff(ctx, projectKey, repoSlug, opts.ID, ios.Out)
+		return f.WithPager(func(w io.Writer) error {
+			return client.PullRequestDiff(cmd.Context(), projectKey, repoSlug, opts.ID, w)
+		})
 
 	case "cloud":
 		workspace := cmdutil.FirstNonEmpty(opts.Workspace, ctxCfg.Workspace)
@@ -2108,10 +2101,10 @@ func runDiff(cmd *cobra.Command, f *cmdutil.Factory, opts *diffOptions) error {
 			return err
 		}
 
-		ctx, cancel := context.WithTimeout(cmd.Context(), 15*time.Second)
-		defer cancel()
-
 		if opts.Stat {
+			ctx, cancel := context.WithTimeout(cmd.Context(), 15*time.Second)
+			defer cancel()
+
 			result, err := client.PullRequestDiffStat(ctx, workspace, repoSlug, opts.ID)
 			if err != nil {
 				return err
@@ -2165,16 +2158,9 @@ func runDiff(cmd *cobra.Command, f *cmdutil.Factory, opts *diffOptions) error {
 			})
 		}
 
-		pager := f.PagerManager()
-		if pager.Enabled() {
-			w, err := pager.Start()
-			if err == nil {
-				defer func() { _ = pager.Stop() }()
-				return client.PullRequestDiff(ctx, workspace, repoSlug, opts.ID, w)
-			}
-		}
-
-		return client.PullRequestDiff(ctx, workspace, repoSlug, opts.ID, ios.Out)
+		return f.WithPager(func(w io.Writer) error {
+			return client.PullRequestDiff(cmd.Context(), workspace, repoSlug, opts.ID, w)
+		})
 
 	default:
 		return fmt.Errorf("unsupported host kind %q", host.Kind)
@@ -3085,6 +3071,9 @@ func runComment(cmd *cobra.Command, f *cmdutil.Factory, id int, opts *commentOpt
 	}
 }
 
+// noBuildsGrace is how long --wait gives CI to register its first build.
+const noBuildsGrace = time.Minute
+
 type checksOptions struct {
 	Project     string
 	Workspace   string
@@ -3106,7 +3095,8 @@ func newChecksCmd(f *cmdutil.Factory) *cobra.Command {
 		Aliases: []string{"builds"},
 		Short:   "Show build/CI status for a pull request",
 		Long: `Display CI/build statuses for the head commit of a pull request. Use --wait to
-poll until all builds complete, with exponential backoff and jitter. The
+poll until all builds complete, with exponential backoff and jitter. If no
+build exists yet, --wait gives the first one 60 seconds to appear. The
 --fail-fast flag exits on the first failure. Use --web to open the first
 build's URL in your browser.
 
@@ -3114,8 +3104,9 @@ On Data Center, statuses are fetched from the commit build-status API using
 the source branch's latest commit. On Cloud, the source commit hash from the
 pull request is used.
 
-Exit codes in --wait mode: 0 = all passed, 1 = a build failed,
-8 = timed out with builds still pending, 130 = interrupted.`,
+Exit codes in --wait mode: 0 = at least one build exists and all passed,
+1 = a build failed, was stopped, or was cancelled, 8 = no build appeared or
+timed out with builds still pending, 130 = interrupted.`,
 		Example: `  # Show current build status
   bkt pr checks 42
 
@@ -3362,6 +3353,9 @@ func executeStatusCheck(r *checksResult) error {
 		if err != nil && !errors.Is(err, context.DeadlineExceeded) {
 			return err
 		}
+		if err == nil && len(statuses) == 0 {
+			_, _ = fmt.Fprintf(r.ios.ErrOut, "\nNo builds found after waiting %s\n", noBuildsGrace)
+		}
 	} else {
 		statuses, err = r.fetchFunc()
 		if err != nil {
@@ -3395,8 +3389,8 @@ func executeStatusCheck(r *checksResult) error {
 
 	// Return appropriate exit code based on final state
 	if r.opts.Wait {
-		// Timeout with pending checks: exit code 8
-		if timedOutWithPending {
+		// Timeout with pending checks, or no checks at all: exit code 8
+		if timedOutWithPending || len(statuses) == 0 {
 			return cmdutil.ErrPending
 		}
 		// Any build failed: exit code 1 (silent - details already visible)
@@ -3408,6 +3402,7 @@ func executeStatusCheck(r *checksResult) error {
 }
 
 // pollUntilComplete polls for build statuses until all are complete or context is cancelled.
+// It returns no statuses when none appear within noBuildsGrace.
 // Uses exponential backoff with jitter to avoid overwhelming the API.
 // When quietPoll is true, suppresses all output (for structured output like --json).
 func pollUntilComplete(
@@ -3422,6 +3417,7 @@ func pollUntilComplete(
 	iteration := 0
 	consecutiveErrors := 0
 	const maxConsecutiveErrors = 3
+	graceLeft := noBuildsGrace
 
 	for {
 		statuses, err := fetch()
@@ -3452,11 +3448,6 @@ func pollUntilComplete(
 			}
 		}
 
-		// On first iteration, if no builds exist, exit immediately (don't poll forever)
-		if iteration == 0 && len(statuses) == 0 {
-			return statuses, nil
-		}
-
 		if allBuildsComplete(statuses) {
 			return statuses, nil
 		}
@@ -3468,6 +3459,14 @@ func pollUntilComplete(
 
 		// Calculate next polling interval with exponential backoff and jitter
 		nextInterval := cmdutil.PollInterval(opts.Interval, opts.MaxInterval, iteration)
+
+		if len(statuses) == 0 {
+			if graceLeft <= 0 {
+				return statuses, nil
+			}
+			nextInterval = min(nextInterval, graceLeft)
+			graceLeft -= nextInterval
+		}
 
 		// Show waiting message (skip for structured output)
 		if !quietPoll {
@@ -3538,23 +3537,6 @@ func printStatuses(ios *iostreams.IOStreams, prID int, commitSHA string, statuse
 	return nil
 }
 
-func stateIcon(state string) string {
-	switch strings.ToUpper(state) {
-	case "SUCCESSFUL", "SUCCESS":
-		return "✓"
-	case "FAILED", "FAILURE":
-		return "✗"
-	case "INPROGRESS", "IN_PROGRESS", "PENDING":
-		return "○"
-	case "STOPPED":
-		return "■"
-	case "CANCELLED":
-		return "⊘"
-	default:
-		return "?"
-	}
-}
-
 // ANSI color codes
 const (
 	colorReset  = "\033[0m"
@@ -3563,30 +3545,43 @@ const (
 	colorYellow = "\033[33m"
 )
 
+type buildState struct {
+	icon   string
+	color  string
+	done   bool
+	passed bool
+}
+
+var buildStates = map[string]buildState{
+	"SUCCESSFUL":  {icon: "✓", color: colorGreen, done: true, passed: true},
+	"SUCCESS":     {icon: "✓", color: colorGreen, done: true, passed: true},
+	"FAILED":      {icon: "✗", color: colorRed, done: true},
+	"FAILURE":     {icon: "✗", color: colorRed, done: true},
+	"STOPPED":     {icon: "■", color: colorYellow, done: true},
+	"CANCELLED":   {icon: "⊘", color: colorYellow, done: true},
+	"INPROGRESS":  {icon: "○", color: colorYellow},
+	"IN_PROGRESS": {icon: "○", color: colorYellow},
+	"PENDING":     {icon: "○", color: colorYellow},
+}
+
+func stateIcon(state string) string {
+	if s, ok := buildStates[strings.ToUpper(state)]; ok {
+		return s.icon
+	}
+	return "?"
+}
+
 func stateColor(state string, colorEnabled bool) (prefix, suffix string) {
-	if !colorEnabled {
+	color := buildStates[strings.ToUpper(state)].color
+	if !colorEnabled || color == "" {
 		return "", ""
 	}
-	switch strings.ToUpper(state) {
-	case "SUCCESSFUL", "SUCCESS":
-		return colorGreen, colorReset
-	case "FAILED", "FAILURE":
-		return colorRed, colorReset
-	case "INPROGRESS", "IN_PROGRESS", "PENDING", "CANCELLED", "STOPPED":
-		return colorYellow, colorReset
-	default:
-		return "", ""
-	}
+	return color, colorReset
 }
 
 // isTerminalState returns true if the build state is final (not in progress)
 func isTerminalState(state string) bool {
-	switch strings.ToUpper(state) {
-	case "SUCCESSFUL", "SUCCESS", "FAILED", "FAILURE", "STOPPED", "CANCELLED":
-		return true
-	default:
-		return false
-	}
+	return buildStates[strings.ToUpper(state)].done
 }
 
 // allBuildsComplete returns true if all statuses are in a terminal state
@@ -3602,11 +3597,10 @@ func allBuildsComplete(statuses []types.CommitStatus) bool {
 	return true
 }
 
-// anyBuildFailed returns true if any build has failed
+// anyBuildFailed returns true if any build finished without passing
 func anyBuildFailed(statuses []types.CommitStatus) bool {
 	for _, s := range statuses {
-		switch strings.ToUpper(s.State) {
-		case "FAILED", "FAILURE":
+		if state := buildStates[strings.ToUpper(s.State)]; state.done && !state.passed {
 			return true
 		}
 	}

@@ -32,6 +32,7 @@ type Client struct {
 	authMethod string
 
 	httpClient *http.Client
+	timeout    time.Duration
 
 	enableCache bool
 	cacheMu     sync.RWMutex
@@ -69,7 +70,12 @@ type Options struct {
 	Password   string
 	AuthMethod string // "basic" (default) or "bearer"
 	UserAgent  string
-	Timeout    time.Duration
+
+	// Timeout (default 30s) bounds each attempt of a request. A response
+	// streamed into an io.Writer is bounded only while the client waits for
+	// the server, and a multipart upload only by the deadline of its context
+	// when it has one.
+	Timeout time.Duration
 
 	EnableCache bool
 	Retry       RetryPolicy
@@ -147,9 +153,8 @@ func New(opts Options) (*Client, error) {
 			}
 			return "bkt-cli"
 		}(),
-		httpClient: &http.Client{
-			Timeout: timeout,
-		},
+		httpClient:  &http.Client{},
+		timeout:     timeout,
 		enableCache: opts.EnableCache,
 		cache:       make(map[string]*cacheEntry),
 	}
@@ -457,6 +462,67 @@ func (c *Client) DoWithResponse(req *http.Request, v any) (*Response, error) {
 	return &response, err
 }
 
+// send runs one attempt within the limits described on Options.Timeout. The
+// caller must call release when it is done with the response body.
+func (c *Client) send(req *http.Request, v any) (resp *http.Response, release func(), err error) {
+	_, upload := req.Body.(*lazyPipeBody)
+	_, hasDeadline := req.Context().Deadline()
+	if upload && hasDeadline {
+		resp, err = c.httpClient.Do(req)
+		return resp, func() {}, err
+	}
+
+	if _, streamed := v.(io.Writer); !streamed {
+		ctx, cancel := context.WithTimeout(req.Context(), c.timeout)
+		resp, err = c.httpClient.Do(req.WithContext(ctx))
+		return resp, cancel, err
+	}
+
+	ctx, cancel := context.WithCancelCause(req.Context())
+	timer := time.AfterFunc(c.timeout, func() {
+		cancel(fmt.Errorf("no data from the server for %s: %w", c.timeout, context.DeadlineExceeded))
+	})
+	release = func() {
+		timer.Stop()
+		cancel(nil)
+	}
+	resp, err = c.httpClient.Do(req.WithContext(ctx))
+	timer.Stop()
+	if err != nil {
+		return nil, release, causeOr(ctx, err)
+	}
+	resp.Body = &streamBody{ReadCloser: resp.Body, ctx: ctx, timer: timer, timeout: c.timeout}
+	return resp, release, nil
+}
+
+// streamBody runs timer only while a Read waits for the server, so the time
+// the consumer takes between reads does not count.
+type streamBody struct {
+	io.ReadCloser
+	ctx     context.Context
+	timer   *time.Timer
+	timeout time.Duration
+}
+
+func (b *streamBody) Read(p []byte) (int, error) {
+	b.timer.Reset(b.timeout)
+	n, err := b.ReadCloser.Read(p)
+	b.timer.Stop()
+	if err != nil && err != io.EOF {
+		err = causeOr(b.ctx, err)
+	}
+	return n, err
+}
+
+// causeOr returns why ctx ended, or err when it has not. HTTP/2 reports a
+// cancelled request as context.Canceled and drops the cause.
+func causeOr(ctx context.Context, err error) error {
+	if cause := context.Cause(ctx); cause != nil {
+		return cause
+	}
+	return err
+}
+
 func (c *Client) do(req *http.Request, v any, response *Response) error {
 	if req == nil {
 		return fmt.Errorf("request is nil")
@@ -481,7 +547,8 @@ func (c *Client) do(req *http.Request, v any, response *Response) error {
 			fmt.Fprintf(os.Stderr, "--> %s %s\n", attemptReq.Method, attemptReq.URL.String())
 		}
 
-		resp, err := c.httpClient.Do(attemptReq)
+		resp, release, err := c.send(attemptReq, v)
+		defer release()
 		if err != nil {
 			if noRetries || !c.shouldRetry(attempts, attemptReq.Method, 0) {
 				if c.debug {

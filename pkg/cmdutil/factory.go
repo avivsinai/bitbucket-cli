@@ -1,7 +1,11 @@
 package cmdutil
 
 import (
+	"errors"
+	"io"
+	"runtime"
 	"sync"
+	"syscall"
 
 	"github.com/avivsinai/bitbucket-cli/internal/config"
 	"github.com/avivsinai/bitbucket-cli/pkg/bbcloud"
@@ -98,6 +102,49 @@ func (f *Factory) PagerManager() pager.Manager {
 		f.Pager = pager.NewSystem(ios)
 	}
 	return f.Pager
+}
+
+// WithPager runs write with the pager's input, or with stdout when no pager
+// runs. A user who quits the pager before the end is not an error.
+func (f *Factory) WithPager(write func(io.Writer) error) error {
+	pager := f.PagerManager()
+	if pager.Enabled() {
+		if in, err := pager.Start(); err == nil {
+			defer func() { _ = pager.Stop() }()
+			w := &pagerWriter{Writer: in}
+			err := write(w)
+			if w.quit {
+				return nil
+			}
+			return err
+		}
+	}
+	ios, err := f.Streams()
+	if err != nil {
+		return err
+	}
+	return write(ios.Out)
+}
+
+// pagerWriter records that the pager closed its input. The error alone does
+// not show it: a broken network connection is also EPIPE.
+type pagerWriter struct {
+	io.Writer
+	quit bool
+}
+
+func (w *pagerWriter) Write(p []byte) (int, error) {
+	n, err := w.Writer.Write(p)
+	w.quit = w.quit || isBrokenPipe(err)
+	return n, err
+}
+
+func isBrokenPipe(err error) bool {
+	if runtime.GOOS == "windows" {
+		// ERROR_BROKEN_PIPE and ERROR_NO_DATA, as os/exec checks.
+		return errors.Is(err, syscall.Errno(109)) || errors.Is(err, syscall.Errno(232))
+	}
+	return errors.Is(err, syscall.EPIPE)
 }
 
 // Prompt returns the prompter helper for interactive input.

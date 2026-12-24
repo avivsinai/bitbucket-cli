@@ -53,7 +53,7 @@ func TestResolveSnapshotIgnoresWorkingDirectory(t *testing.T) {
 	}
 	t.Chdir(dir)
 
-	snap, err := ResolveSnapshot(testFactory(dcConfig()), "")
+	snap, err := ResolveSnapshot(context.Background(), testFactory(dcConfig()), "")
 	if err != nil {
 		t.Fatalf("ResolveSnapshot: %v", err)
 	}
@@ -78,7 +78,7 @@ func TestResolveSnapshotCloudUsesWorkspaceScope(t *testing.T) {
 			"cloud-host": {Kind: "cloud", BaseURL: "https://api.bitbucket.org/2.0", Username: "u", Token: "t"},
 		},
 	}
-	snap, err := ResolveSnapshot(testFactory(cfg), "")
+	snap, err := ResolveSnapshot(context.Background(), testFactory(cfg), "")
 	if err != nil {
 		t.Fatalf("ResolveSnapshot: %v", err)
 	}

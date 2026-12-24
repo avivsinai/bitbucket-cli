@@ -1,10 +1,8 @@
 package commit
 
 import (
-	"context"
 	"fmt"
 	"io"
-	"time"
 
 	"github.com/spf13/cobra"
 
@@ -65,17 +63,6 @@ func runCommitDiff(cmd *cobra.Command, f *cmdutil.Factory, opts *commitDiffOptio
 		return err
 	}
 
-	withPager := func(fn func(io.Writer) error) error {
-		pager := f.PagerManager()
-		if pager.Enabled() {
-			if w, err := pager.Start(); err == nil {
-				defer func() { _ = pager.Stop() }()
-				return fn(w)
-			}
-		}
-		return fn(ios.Out)
-	}
-
 	override := cmdutil.FlagValue(cmd, "context")
 	_, ctxCfg, host, err := cmdutil.ResolveContext(f, cmd, override)
 	if err != nil {
@@ -95,12 +82,9 @@ func runCommitDiff(cmd *cobra.Command, f *cmdutil.Factory, opts *commitDiffOptio
 			return err
 		}
 
-		ctx, cancel := context.WithTimeout(cmd.Context(), 15*time.Second)
-		defer cancel()
-
-		return withPager(func(w io.Writer) error {
+		return f.WithPager(func(w io.Writer) error {
 			cw := &countingWriter{w: w}
-			if err := client.CommitDiff(ctx, projectKey, repoSlug, opts.From, opts.To, cw); err != nil {
+			if err := client.CommitDiff(cmd.Context(), projectKey, repoSlug, opts.From, opts.To, cw); err != nil {
 				return err
 			}
 			if cw.n == 0 {
@@ -121,14 +105,11 @@ func runCommitDiff(cmd *cobra.Command, f *cmdutil.Factory, opts *commitDiffOptio
 			return err
 		}
 
-		ctx, cancel := context.WithTimeout(cmd.Context(), 15*time.Second)
-		defer cancel()
-
 		// Note: branch names containing ".." will confuse the Cloud API spec parsing.
 		spec := opts.From + ".." + opts.To
-		return withPager(func(w io.Writer) error {
+		return f.WithPager(func(w io.Writer) error {
 			cw := &countingWriter{w: w}
-			if err := client.CommitDiff(ctx, workspace, repoSlug, spec, cw); err != nil {
+			if err := client.CommitDiff(cmd.Context(), workspace, repoSlug, spec, cw); err != nil {
 				return err
 			}
 			if cw.n == 0 {

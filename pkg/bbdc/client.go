@@ -519,22 +519,20 @@ func (c *Client) ListPullRequestsWithOptions(ctx context.Context, projectKey, re
 
 // CommitStatuses returns build statuses for a commit.
 func (c *Client) CommitStatuses(ctx context.Context, sha string) ([]CommitStatus, error) {
-	if sha == "" {
-		return nil, fmt.Errorf("commit SHA is required")
+	statuses := []CommitStatus{}
+	start := 0
+	for {
+		page, err := c.CommitStatusesPage(ctx, sha, 100, start)
+		if err != nil {
+			return nil, err
+		}
+		statuses = append(statuses, page.Values...)
+		// A response without paging fields has no next start and is complete.
+		if page.IsLast || page.NextStart <= start {
+			return statuses, nil
+		}
+		start = page.NextStart
 	}
-
-	req, err := c.http.NewRequest(ctx, "GET", fmt.Sprintf("/rest/build-status/1.0/commits/%s", sha), nil)
-	if err != nil {
-		return nil, err
-	}
-
-	var resp struct {
-		Values []CommitStatus `json:"values"`
-	}
-	if err := c.http.Do(req, &resp); err != nil {
-		return nil, err
-	}
-	return resp.Values, nil
 }
 
 // CommitStatusesPage is one bounded page from the legacy Data Center build

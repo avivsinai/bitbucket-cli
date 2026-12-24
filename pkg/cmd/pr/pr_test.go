@@ -2258,40 +2258,6 @@ func TestFlagValidation(t *testing.T) {
 	}
 }
 
-func TestPollUntilComplete_EmptyBuildsExitsEarly(t *testing.T) {
-	ios := &iostreams.IOStreams{Out: &bytes.Buffer{}, ErrOut: &bytes.Buffer{}}
-	opts := &checksOptions{
-		ID:          123,
-		Wait:        true,
-		Interval:    10 * time.Millisecond,
-		MaxInterval: 50 * time.Millisecond,
-	}
-
-	// Return empty statuses on first call
-	fetcher := &mockFetcher{
-		responses: []struct {
-			statuses []types.CommitStatus
-			err      error
-		}{
-			{statuses: []types.CommitStatus{}}, // Empty on first call
-		},
-	}
-
-	ctx := context.Background()
-	statuses, err := pollUntilComplete(ctx, ios, opts, fetcher.fetch, false, "abc123", false)
-
-	if err != nil {
-		t.Fatalf("expected no error, got %v", err)
-	}
-	if len(statuses) != 0 {
-		t.Errorf("expected 0 statuses, got %d", len(statuses))
-	}
-	// Should exit after first call, not poll forever
-	if fetcher.calls != 1 {
-		t.Errorf("expected 1 fetch call (early exit), got %d", fetcher.calls)
-	}
-}
-
 func TestPollUntilComplete_FailFast(t *testing.T) {
 	ios := &iostreams.IOStreams{Out: &bytes.Buffer{}, ErrOut: &bytes.Buffer{}}
 	opts := &checksOptions{

@@ -295,7 +295,8 @@ bkt pr checkout <id> [flags]
 ## bkt pr checks
 
 Display CI/build statuses for the head commit of a pull request. Use --wait to
-poll until all builds complete, with exponential backoff and jitter. The
+poll until all builds complete, with exponential backoff and jitter. If no
+build exists yet, --wait gives the first one 60 seconds to appear. The
 --fail-fast flag exits on the first failure. Use --web to open the first
 build's URL in your browser.
 
@@ -303,8 +304,9 @@ On Data Center, statuses are fetched from the commit build-status API using
 the source branch's latest commit. On Cloud, the source commit hash from the
 pull request is used.
 
-Exit codes in --wait mode: 0 = all passed, 1 = a build failed,
-8 = timed out with builds still pending, 130 = interrupted.
+Exit codes in --wait mode: 0 = at least one build exists and all passed,
+1 = a build failed, was stopped, or was cancelled, 8 = no build appeared or
+timed out with builds still pending, 130 = interrupted.
 
 **Alias:** `builds`
 
