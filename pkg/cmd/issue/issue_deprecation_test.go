@@ -2,6 +2,7 @@ package issue
 
 import (
 	"errors"
+	"io"
 	"strings"
 	"testing"
 
@@ -13,10 +14,34 @@ import (
 // Bitbucket Cloud answers 410 Gone (CHANGE-3071) for every issues endpoint
 // since Atlassian removed the tracker; bkt must say so instead of calling it.
 func TestIssueCommandsReportRemoval(t *testing.T) {
+	for _, args := range [][]string{
+		{"list"},
+		{"create", "--title", "Bug", "--no-such-flag"},
+		{"attachment", "upload", "1", "log.txt"},
+	} {
+		if err := executeIssue(&strings.Builder{}, args...); !errors.Is(err, errIssuesRemoved) {
+			t.Errorf("issue %q error = %v, want %v", args, err, errIssuesRemoved)
+		}
+	}
+}
+
+func TestIssueHelpExplainsRemoval(t *testing.T) {
+	for _, args := range [][]string{nil, {"--help"}, {"list", "-h"}} {
+		var out strings.Builder
+		if err := executeIssue(&out, args...); err != nil {
+			t.Errorf("issue %q error = %v, want help", args, err)
+		}
+		if !strings.Contains(out.String(), "Atlassian removed the Bitbucket Cloud issue tracker") {
+			t.Errorf("issue %q help does not explain the removal:\n%s", args, out.String())
+		}
+	}
+}
+
+func executeIssue(out io.Writer, args ...string) error {
 	f := &cmdutil.Factory{
 		AppVersion:     "test",
 		ExecutableName: "bkt",
-		IOStreams:      &iostreams.IOStreams{Out: &strings.Builder{}, ErrOut: &strings.Builder{}},
+		IOStreams:      &iostreams.IOStreams{Out: out, ErrOut: out},
 		Config: func() (*config.Config, error) {
 			return &config.Config{
 				ActiveContext: "default",
@@ -29,9 +54,7 @@ func TestIssueCommandsReportRemoval(t *testing.T) {
 	cmd := NewCmdIssue(f)
 	cmd.SilenceErrors = true
 	cmd.SilenceUsage = true
-	cmd.SetArgs([]string{"list"})
-
-	if err := cmd.Execute(); !errors.Is(err, errIssuesRemoved) {
-		t.Fatalf("issue list error = %v, want %v", err, errIssuesRemoved)
-	}
+	cmd.SetOut(out)
+	cmd.SetArgs(append([]string{}, args...)) // nil would mean os.Args
+	return cmd.Execute()
 }
