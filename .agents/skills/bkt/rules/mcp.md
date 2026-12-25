@@ -78,7 +78,7 @@ Every tool below is available on Data Center and Cloud unless a capability note 
 | Bound | Value | Meaning |
 |---|---:|---|
 | `default_list_limit` | 25 items | default page size for bounded list tools |
-| `max_list_limit` | 100 items | maximum returned items for bounded list and check tools |
+| `max_list_limit` | 100 items | maximum returned items for bounded list and check tools; Bitbucket Cloud pull request lists return at most 50 |
 | `comment_body_limit` | 16 KiB | maximum retained comment body |
 | `pull_request_description_limit` | 16 KiB | maximum retained pull request description |
 | `diff_content_limit` | 256 KiB | maximum retained unified diff content |

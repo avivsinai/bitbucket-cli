@@ -516,6 +516,32 @@ func TestPublishUsesRemoteOfActiveHost(t *testing.T) {
 	}
 }
 
+func TestPublishKeepsPortOfActiveHost(t *testing.T) {
+	const cloneURL = "https://bitbucket.example.com:7990/scm/PROJ/agent-skills.git"
+	root, head := setupTagRepoWithRemote(t, "https://github.com/myteam/agent-skills.git")
+	runGit(t, root, "remote", "add", "bitbucket", cloneURL)
+	repo := sourcetest.New("PROJ/agent-skills", nil)
+	repo.Branches = map[string]string{"main": head}
+	args := stubRepository(t, repo)
+
+	f, stdout, stderr := newTestFactory(t)
+	f.Config = func() (*config.Config, error) {
+		return &config.Config{
+			ActiveContext: "dc",
+			Contexts:      map[string]*config.Context{"dc": {Host: "bitbucket.example.com:7990"}},
+			Hosts: map[string]*config.Host{
+				"bitbucket.example.com:7990": {Kind: "dc", BaseURL: "https://bitbucket.example.com:7990", Token: "test-token"},
+			},
+		}, nil
+	}
+	if err := runSkill(t, f, stdout, stderr, "publish", root, "--tag", "v1.0.0"); err != nil {
+		t.Fatalf("publish --tag: %v (stderr=%s)", err, stderr)
+	}
+	if len(*args) != 1 || (*args)[0] != cloneURL {
+		t.Fatalf("repository arguments = %v, want %s", *args, cloneURL)
+	}
+}
+
 func TestPublishTagCustomMessage(t *testing.T) {
 	root, head := setupTagRepo(t)
 	repo := sourcetest.New("myteam/agent-skills", nil)

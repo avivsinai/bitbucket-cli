@@ -164,7 +164,7 @@ func InventorySnapshot() Inventory {
 		},
 		Bounds: []BoundInventory{
 			{Name: "default_list_limit", Value: DefaultListLimit, Unit: "items", Description: "default page size for bounded list tools"},
-			{Name: "max_list_limit", Value: MaxListLimit, Unit: "items", Description: "maximum returned items for bounded list and check tools"},
+			{Name: "max_list_limit", Value: MaxListLimit, Unit: "items", Description: "maximum returned items for bounded list and check tools; Bitbucket Cloud pull request lists return at most 50"},
 			{Name: "comment_body_limit", Value: CommentBodyLimit, Unit: "bytes", Description: "maximum retained comment body"},
 			{Name: "pull_request_description_limit", Value: PullRequestDescriptionLimit, Unit: "bytes", Description: "maximum retained pull request description"},
 			{Name: "diff_content_limit", Value: DiffContentLimit, Unit: "bytes", Description: "maximum retained unified diff content"},

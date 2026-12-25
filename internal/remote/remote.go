@@ -22,6 +22,8 @@ var ErrNoGitRemote = errors.New("no Bitbucket git remote found")
 
 // Locator represents a repository identifier derived from a git remote.
 type Locator struct {
+	// Host includes the port of an http(s) remote when it is not the default.
+	// An SSH port is left out, because it says nothing about the web address.
 	Host       string
 	Kind       string // dc | cloud
 	Workspace  string
@@ -204,10 +206,14 @@ func dissectRemote(raw string) (string, []string, bool, error) {
 			return "", nil, false, fmt.Errorf("parse remote: %w", err)
 		}
 		host := hostWithoutPort(u.Host)
+		scheme, port := strings.ToLower(u.Scheme), u.Port()
+		if host != "" && port != "" && (scheme == "https" && port != "443" || scheme == "http" && port != "80") {
+			host = strings.ToLower(u.Host)
+		}
 		path := cleanPath(u.Path)
 		segments := splitSegments(path)
 		isSSH := false
-		switch strings.ToLower(u.Scheme) {
+		switch scheme {
 		case "ssh", "git+ssh", "ssh+git":
 			isSSH = true
 		}

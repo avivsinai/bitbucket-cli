@@ -305,8 +305,10 @@ the source branch's latest commit. On Cloud, the source commit hash from the
 pull request is used.
 
 Exit codes in --wait mode: 0 = at least one build exists and all passed,
-1 = a build failed, was stopped, or was cancelled, 8 = no build appeared or
-timed out with builds still pending, 130 = interrupted.
+1 = a build failed, was stopped, or was cancelled, or an error came before the
+wait started, 8 = the result is not known: no build appeared, the wait timed out
+with builds still pending, or the status could not be read 3 times in a row,
+130 = interrupted.
 
 **Alias:** `builds`
 

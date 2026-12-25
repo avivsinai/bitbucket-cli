@@ -95,6 +95,16 @@ func TestOpenRepositoryResolvesBothPlatforms(t *testing.T) {
 			wantWeb:   "https://bitbucket.example.com/projects/PROJ/repos/agent-skills",
 			wantClone: "https://bitbucket.example.com/scm/proj/agent-skills.git",
 		},
+		{
+			name:      "data center url with port",
+			hostKind:  "dc",
+			hostKey:   "bitbucket.example.com:7990",
+			baseURL:   "https://bitbucket.example.com:7990",
+			arg:       "https://bitbucket.example.com:7990/scm/proj/agent-skills.git",
+			wantFull:  "PROJ/agent-skills",
+			wantWeb:   "https://bitbucket.example.com:7990/projects/PROJ/repos/agent-skills",
+			wantClone: "https://bitbucket.example.com:7990/scm/proj/agent-skills.git",
+		},
 	}
 
 	for _, tt := range tests {
