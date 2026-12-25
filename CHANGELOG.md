@@ -11,6 +11,7 @@ All notable changes to this project will be documented here. The format follows
 - Go package `pkg/bbdc`: `UpdateLoggingConfig` takes the new type `LoggingConfigUpdate` instead of `LoggingConfig`.
 - Go package `pkg/bbcloud`: the issue API is gone, because Atlassian removed the service and every call fails with 410. This removes the types `Issue`, `IssueComponent`, `IssueMilestone`, `IssueVersion`, `IssueComment`, `IssueListOptions`, `CreateIssueInput`, `UpdateIssueInput` and `IssueAttachment`, and the `Client` methods that use them. `bkt issue` still explains the removal, now also for flags it does not know.
 - The MCP tools `bkt_list_pull_requests` and `bkt_list_my_pull_requests` return at most 50 pull requests on Bitbucket Cloud and set `truncated` when there are more.
+- `bkt skill install --all` installs up to 5 skills at the same time, so a large repository finishes sooner. The first error stops the other installs; skills that were already complete stay installed and recorded.
 
 ### Fixed
 - On Data Center, `bkt pr comments delete` reads only the comment that it deletes, and `resolve` and `reopen` stop reading when they find the comment. They read the full activity of the pull request, which is slow on a long one.

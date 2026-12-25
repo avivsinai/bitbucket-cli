@@ -1,12 +1,17 @@
 package installer
 
 import (
+	"cmp"
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/avivsinai/bitbucket-cli/internal/skills/discovery"
 	"github.com/avivsinai/bitbucket-cli/internal/skills/frontmatter"
@@ -192,6 +197,90 @@ func TestInstallErrors(t *testing.T) {
 		}
 		if len(result.Warnings) != 1 || !strings.Contains(result.Warnings[0], "could not record install for alpha") {
 			t.Fatalf("warnings = %v", result.Warnings)
+		}
+	})
+}
+
+// slowRepo answers LatestCommit after a per-skill delay, or when ctx ends.
+type slowRepo struct {
+	*sourcetest.Repo
+	delay func(dir string) time.Duration
+}
+
+func (r slowRepo) LatestCommit(ctx context.Context, sha, dir string) (string, error) {
+	select {
+	case <-time.After(r.delay(dir)):
+		return r.Repo.LatestCommit(ctx, sha, dir)
+	case <-ctx.Done():
+		return "", ctx.Err()
+	}
+}
+
+func numberedSkills(n int) (map[string]string, []discovery.Skill) {
+	files := map[string]string{}
+	var skills []discovery.Skill
+	for i := range n {
+		name := fmt.Sprintf("s%02d", i)
+		files["skills/"+name+"/SKILL.md"] = "---\nname: " + name + "\n---\n"
+		skills = append(skills, discovery.Skill{Name: name, Path: "skills/" + name})
+	}
+	return files, skills
+}
+
+// Skills used to be installed one after another, one round trip at a time.
+func TestInstallRunsFiveSkillsAtATime(t *testing.T) {
+	target, home := t.TempDir(), t.TempDir()
+	synctest.Test(t, func(t *testing.T) {
+		files, skills := numberedSkills(10)
+		repo := slowRepo{sourcetest.New("myteam/agent-skills", files), func(dir string) time.Duration {
+			if dir == skills[0].Path {
+				return 90 * time.Millisecond // finishes after its neighbours
+			}
+			return 50 * time.Millisecond
+		}}
+		var progress []int
+		start := time.Now()
+		result, err := Install(t.Context(), &Options{
+			Repo: repo, Ref: source.Ref{SHA: "sha"}, Skills: skills, Dir: target, HomeDir: home,
+			OnProgress: func(done, _ int) { progress = append(progress, done) },
+		})
+		if err != nil {
+			t.Fatalf("Install: %v", err)
+		}
+		if elapsed := time.Since(start); elapsed != 140*time.Millisecond {
+			t.Errorf("10 skills took %v, want 140ms with 5 at a time", elapsed)
+		}
+		if want := []string{"s00", "s01", "s02", "s03", "s04", "s05", "s06", "s07", "s08", "s09"}; !slices.Equal(result.Installed, want) {
+			t.Errorf("Installed = %v, want input order", result.Installed)
+		}
+		if want := []int{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10}; !slices.Equal(progress, want) {
+			t.Errorf("progress = %v, want %v", progress, want)
+		}
+	})
+}
+
+func TestInstallErrorCancelsTheRestAndRecordsFinishedSkills(t *testing.T) {
+	target, home := t.TempDir(), t.TempDir()
+	synctest.Test(t, func(t *testing.T) {
+		files, skills := numberedSkills(10)
+		files["skills/s01/SKILL.md"] = "---\n: bad [[\n---\n"
+		delays := map[string]time.Duration{"skills/s01": 20 * time.Millisecond, "skills/s02": 10 * time.Millisecond}
+		repo := slowRepo{sourcetest.New("myteam/agent-skills", files), func(dir string) time.Duration {
+			return cmp.Or(delays[dir], time.Hour)
+		}}
+		result, err := Install(t.Context(), &Options{Repo: repo, Ref: source.Ref{SHA: "sha"}, Skills: skills, Dir: target, HomeDir: home})
+		if err == nil || !strings.Contains(err.Error(), `failed to install skill "s01": could not inject metadata`) {
+			t.Fatalf("error = %v, want the s01 failure", err)
+		}
+		if !slices.Equal(result.Installed, []string{"s02"}) {
+			t.Errorf("Installed = %v, want [s02]", result.Installed)
+		}
+		entries, err := os.ReadDir(target)
+		if err != nil || len(entries) != 1 || entries[0].Name() != "s02" {
+			t.Errorf("target holds %v (err %v), want only s02", entries, err)
+		}
+		if lock := readFile(t, lockfile.Path(home)); strings.Count(lock, `"skillPath"`) != 1 || !strings.Contains(lock, "skills/s02/SKILL.md") {
+			t.Errorf("lock file must hold only s02:\n%s", lock)
 		}
 	})
 }
