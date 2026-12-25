@@ -14,6 +14,7 @@ All notable changes to this project will be documented here. The format follows
 - `bkt skill install --all` installs up to 5 skills at the same time, so a large repository finishes sooner. The first error stops the other installs; skills that were already complete stay installed and recorded.
 
 ### Fixed
+- On macOS, the encrypted file store no longer waits for another `bkt` process that is stuck in a Keychain call. The keyring timeout message named `--allow-insecure-store`, which does not replace a keychain that exists; it now names `BKT_TOKEN`, and `KEYRING_BACKEND=file` with `BKT_ALLOW_INSECURE_STORE=1`.
 - On Data Center, `bkt pr comments delete` reads only the comment that it deletes, and `resolve` and `reopen` stop reading when they find the comment. They read the full activity of the pull request, which is slow on a long one.
 - `bkt admin logging set` sends only the settings you give. `--level` alone also turned async logging off, and `--async` alone sent an empty level.
 - `bkt webhook list` reads all pages. It stopped after the first page without a warning.
