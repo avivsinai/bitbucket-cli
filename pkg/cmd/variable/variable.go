@@ -11,6 +11,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/avivsinai/bitbucket-cli/internal/config"
 	"github.com/avivsinai/bitbucket-cli/pkg/bbcloud"
 	"github.com/avivsinai/bitbucket-cli/pkg/cmdutil"
 )
@@ -46,6 +47,122 @@ const (
 	scopeDeployment = "deployment"
 )
 
+// scopeOptions holds the flags that say where variables live.
+type scopeOptions struct {
+	Workspace  string
+	Repo       string
+	Scope      string
+	Deployment string
+}
+
+func (o *scopeOptions) addFlags(cmd *cobra.Command) {
+	cmd.Flags().StringVar(&o.Workspace, "workspace", "", "Bitbucket workspace")
+	cmd.Flags().StringVarP(&o.Repo, "repo", "R", "", "Repository slug")
+	cmd.Flags().StringVar(&o.Scope, "scope", scopeRepository, "Variable scope: repository, workspace, or deployment")
+	cmd.Flags().StringVarP(&o.Deployment, "deployment", "e", "", "Deployment environment name (implies --scope deployment)")
+}
+
+// variableScope is the place that the scope flags and the context select.
+type variableScope struct {
+	host       *config.Host
+	name       string
+	workspace  string
+	repo       string // empty for the workspace scope
+	deployment string
+	location   string // for messages
+}
+
+func (o *scopeOptions) resolve(cmd *cobra.Command, f *cmdutil.Factory) (*variableScope, error) {
+	override := cmdutil.FlagValue(cmd, "context")
+	_, ctxCfg, host, err := cmdutil.ResolveContext(f, cmd, override)
+	if err != nil {
+		return nil, err
+	}
+
+	if host.Kind != "cloud" {
+		return nil, fmt.Errorf("pipeline variables are only available for Bitbucket Cloud; current context uses %s", host.Kind)
+	}
+
+	scope := &variableScope{
+		host:       host,
+		name:       strings.ToLower(strings.TrimSpace(o.Scope)),
+		workspace:  strings.TrimSpace(o.Workspace),
+		deployment: o.Deployment,
+	}
+	if o.Deployment != "" {
+		scope.name = scopeDeployment
+	}
+	if scope.name != scopeRepository && scope.name != scopeWorkspace && scope.name != scopeDeployment {
+		return nil, fmt.Errorf("invalid scope %q; must be 'repository', 'workspace', or 'deployment'", o.Scope)
+	}
+
+	if scope.workspace == "" {
+		scope.workspace = ctxCfg.Workspace
+	}
+	if scope.workspace == "" {
+		return nil, fmt.Errorf("workspace required; set with --workspace or configure the context default")
+	}
+	scope.location = scope.workspace
+	if scope.name == scopeWorkspace {
+		return scope, nil
+	}
+
+	scope.repo = strings.TrimSpace(o.Repo)
+	if scope.repo == "" {
+		scope.repo = ctxCfg.DefaultRepo
+	}
+	if scope.repo == "" {
+		return nil, fmt.Errorf("repository slug required; set with --repo or configure the context default")
+	}
+	scope.location += "/" + scope.repo
+	if scope.name == scopeDeployment {
+		scope.location += " (deployment: " + o.Deployment + ")"
+	}
+	return scope, nil
+}
+
+// findVariable returns the variable with exactly this key, or nil.
+func findVariable(ctx context.Context, client *bbcloud.Client, scope bbcloud.VariableScope, key string) (*bbcloud.PipelineVariable, error) {
+	variables, err := client.ListVariables(ctx, scope, bbcloud.VariableListOptions{})
+	if err != nil {
+		return nil, err
+	}
+	for i := range variables {
+		if variables[i].Key == key {
+			return &variables[i], nil
+		}
+	}
+	return nil, nil
+}
+
+// connect returns a client and the API scope. The deployment scope needs a
+// request to find the environment.
+func (s *variableScope) connect(ctx context.Context) (*bbcloud.Client, bbcloud.VariableScope, error) {
+	var scope bbcloud.VariableScope
+	client, err := cmdutil.NewCloudClient(s.host)
+	if err != nil {
+		return nil, scope, err
+	}
+
+	switch s.name {
+	case scopeWorkspace:
+		scope, err = bbcloud.WorkspaceVariables(s.workspace)
+	case scopeDeployment:
+		if s.deployment == "" {
+			return nil, scope, fmt.Errorf("deployment environment name is required; use --deployment")
+		}
+		var envUUID string
+		envUUID, err = resolveDeploymentEnvironment(ctx, client, s.workspace, s.repo, s.deployment)
+		if err != nil {
+			return nil, scope, err
+		}
+		scope, err = bbcloud.DeploymentVariables(s.workspace, s.repo, envUUID)
+	default:
+		scope, err = bbcloud.RepositoryVariables(s.workspace, s.repo)
+	}
+	return client, scope, err
+}
+
 // resolveDeploymentEnvironment finds a deployment environment by name and returns its UUID.
 func resolveDeploymentEnvironment(ctx context.Context, client *bbcloud.Client, workspace, repoSlug, envName string) (string, error) {
 	environments, err := client.ListDeploymentEnvironments(ctx, workspace, repoSlug)
@@ -72,18 +189,12 @@ func resolveDeploymentEnvironment(ctx context.Context, client *bbcloud.Client, w
 // --- List Command ---
 
 type listOptions struct {
-	Workspace  string
-	Repo       string
-	Scope      string
-	Deployment string
-	Limit      int
+	scopeOptions
+	Limit int
 }
 
 func newListCmd(f *cmdutil.Factory) *cobra.Command {
-	opts := &listOptions{
-		Limit: 30,
-		Scope: scopeRepository,
-	}
+	opts := &listOptions{Limit: 30}
 	cmd := &cobra.Command{
 		Use:     "list",
 		Aliases: []string{"ls"},
@@ -110,18 +221,11 @@ available for Bitbucket Cloud contexts.`,
   # List variables for a specific repository
   bkt variable list --repo my-repo`,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			// If --deployment is set, override scope
-			if opts.Deployment != "" {
-				opts.Scope = scopeDeployment
-			}
 			return runList(cmd, f, opts)
 		},
 	}
 
-	cmd.Flags().StringVar(&opts.Workspace, "workspace", "", "Bitbucket workspace")
-	cmd.Flags().StringVarP(&opts.Repo, "repo", "R", "", "Repository slug")
-	cmd.Flags().StringVar(&opts.Scope, "scope", opts.Scope, "Variable scope: repository, workspace, or deployment")
-	cmd.Flags().StringVarP(&opts.Deployment, "deployment", "e", "", "Deployment environment name (implies --scope deployment)")
+	opts.addFlags(cmd)
 	cmd.Flags().IntVarP(&opts.Limit, "limit", "L", opts.Limit, "Maximum variables to display")
 
 	return cmd
@@ -133,42 +237,7 @@ func runList(cmd *cobra.Command, f *cmdutil.Factory, opts *listOptions) error {
 		return err
 	}
 
-	override := cmdutil.FlagValue(cmd, "context")
-	_, ctxCfg, host, err := cmdutil.ResolveContext(f, cmd, override)
-	if err != nil {
-		return err
-	}
-
-	if host.Kind != "cloud" {
-		return fmt.Errorf("pipeline variables are only available for Bitbucket Cloud; current context uses %s", host.Kind)
-	}
-
-	// Validate scope
-	scope := strings.ToLower(strings.TrimSpace(opts.Scope))
-	if scope != scopeRepository && scope != scopeWorkspace && scope != scopeDeployment {
-		return fmt.Errorf("invalid scope %q; must be 'repository', 'workspace', or 'deployment'", opts.Scope)
-	}
-
-	workspace := strings.TrimSpace(opts.Workspace)
-	if workspace == "" {
-		workspace = ctxCfg.Workspace
-	}
-	if workspace == "" {
-		return fmt.Errorf("workspace required; set with --workspace or configure the context default")
-	}
-
-	var repoSlug string
-	if scope == scopeRepository || scope == scopeDeployment {
-		repoSlug = strings.TrimSpace(opts.Repo)
-		if repoSlug == "" {
-			repoSlug = ctxCfg.DefaultRepo
-		}
-		if repoSlug == "" {
-			return fmt.Errorf("repository slug required; set with --repo or configure the context default")
-		}
-	}
-
-	client, err := cmdutil.NewCloudClient(host)
+	scope, err := opts.resolve(cmd, f)
 	if err != nil {
 		return err
 	}
@@ -176,29 +245,12 @@ func runList(cmd *cobra.Command, f *cmdutil.Factory, opts *listOptions) error {
 	ctx, cancel := context.WithTimeout(cmd.Context(), 30*time.Second)
 	defer cancel()
 
-	var variables []bbcloud.PipelineVariable
-	var envUUID string
-	switch scope {
-	case scopeWorkspace:
-		variables, err = client.ListWorkspaceVariables(ctx, workspace, bbcloud.VariableListOptions{
-			Limit: opts.Limit,
-		})
-	case scopeDeployment:
-		if opts.Deployment == "" {
-			return fmt.Errorf("deployment environment name is required; use --deployment")
-		}
-		envUUID, err = resolveDeploymentEnvironment(ctx, client, workspace, repoSlug, opts.Deployment)
-		if err != nil {
-			return err
-		}
-		variables, err = client.ListDeploymentVariables(ctx, workspace, repoSlug, envUUID, bbcloud.VariableListOptions{
-			Limit: opts.Limit,
-		})
-	default:
-		variables, err = client.ListRepositoryVariables(ctx, workspace, repoSlug, bbcloud.VariableListOptions{
-			Limit: opts.Limit,
-		})
+	client, apiScope, err := scope.connect(ctx)
+	if err != nil {
+		return err
 	}
+
+	variables, err := client.ListVariables(ctx, apiScope, bbcloud.VariableListOptions{Limit: opts.Limit})
 	if err != nil {
 		return err
 	}
@@ -230,23 +282,16 @@ func runList(cmd *cobra.Command, f *cmdutil.Factory, opts *listOptions) error {
 		Scope      string            `json:"scope"`
 		Variables  []variableSummary `json:"variables"`
 	}{
-		Workspace:  workspace,
-		Repository: repoSlug,
-		Deployment: opts.Deployment,
-		Scope:      scope,
+		Workspace:  scope.workspace,
+		Repository: scope.repo,
+		Deployment: scope.deployment,
+		Scope:      scope.name,
 		Variables:  summaries,
 	}
 
 	return cmdutil.WriteOutput(cmd, ios.Out, payload, func() error {
-		location := workspace
-		switch scope {
-		case scopeRepository:
-			location = workspace + "/" + repoSlug
-		case scopeDeployment:
-			location = workspace + "/" + repoSlug + " (deployment: " + opts.Deployment + ")"
-		}
 		if len(summaries) == 0 {
-			_, err := fmt.Fprintf(ios.Out, "No %s variables found in %s.\n", scope, location)
+			_, err := fmt.Fprintf(ios.Out, "No %s variables found in %s.\n", scope.name, scope.location)
 			return err
 		}
 
@@ -261,17 +306,8 @@ func runList(cmd *cobra.Command, f *cmdutil.Factory, opts *listOptions) error {
 
 // --- Get Command ---
 
-type getOptions struct {
-	Workspace  string
-	Repo       string
-	Scope      string
-	Deployment string
-}
-
 func newGetCmd(f *cmdutil.Factory) *cobra.Command {
-	opts := &getOptions{
-		Scope: scopeRepository,
-	}
+	opts := &scopeOptions{}
 	cmd := &cobra.Command{
 		Use:   "get <variable-name>",
 		Short: "Get a pipeline variable (Cloud only)",
@@ -294,63 +330,22 @@ This command is only available for Bitbucket Cloud contexts.`,
   bkt variable get MY_VAR --json`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if opts.Deployment != "" {
-				opts.Scope = scopeDeployment
-			}
 			return runGet(cmd, f, opts, args[0])
 		},
 	}
 
-	cmd.Flags().StringVar(&opts.Workspace, "workspace", "", "Bitbucket workspace")
-	cmd.Flags().StringVarP(&opts.Repo, "repo", "R", "", "Repository slug")
-	cmd.Flags().StringVar(&opts.Scope, "scope", opts.Scope, "Variable scope: repository, workspace, or deployment")
-	cmd.Flags().StringVarP(&opts.Deployment, "deployment", "e", "", "Deployment environment name (implies --scope deployment)")
+	opts.addFlags(cmd)
 
 	return cmd
 }
 
-func runGet(cmd *cobra.Command, f *cmdutil.Factory, opts *getOptions, variableName string) error {
+func runGet(cmd *cobra.Command, f *cmdutil.Factory, opts *scopeOptions, variableName string) error {
 	ios, err := f.Streams()
 	if err != nil {
 		return err
 	}
 
-	override := cmdutil.FlagValue(cmd, "context")
-	_, ctxCfg, host, err := cmdutil.ResolveContext(f, cmd, override)
-	if err != nil {
-		return err
-	}
-
-	if host.Kind != "cloud" {
-		return fmt.Errorf("pipeline variables are only available for Bitbucket Cloud; current context uses %s", host.Kind)
-	}
-
-	// Validate scope
-	scope := strings.ToLower(strings.TrimSpace(opts.Scope))
-	if scope != scopeRepository && scope != scopeWorkspace && scope != scopeDeployment {
-		return fmt.Errorf("invalid scope %q; must be 'repository', 'workspace', or 'deployment'", opts.Scope)
-	}
-
-	workspace := strings.TrimSpace(opts.Workspace)
-	if workspace == "" {
-		workspace = ctxCfg.Workspace
-	}
-	if workspace == "" {
-		return fmt.Errorf("workspace required; set with --workspace or configure the context default")
-	}
-
-	var repoSlug string
-	if scope == scopeRepository || scope == scopeDeployment {
-		repoSlug = strings.TrimSpace(opts.Repo)
-		if repoSlug == "" {
-			repoSlug = ctxCfg.DefaultRepo
-		}
-		if repoSlug == "" {
-			return fmt.Errorf("repository slug required; set with --repo or configure the context default")
-		}
-	}
-
-	client, err := cmdutil.NewCloudClient(host)
+	scope, err := opts.resolve(cmd, f)
 	if err != nil {
 		return err
 	}
@@ -358,46 +353,17 @@ func runGet(cmd *cobra.Command, f *cmdutil.Factory, opts *getOptions, variableNa
 	ctx, cancel := context.WithTimeout(cmd.Context(), 30*time.Second)
 	defer cancel()
 
-	// List all variables and find the one with matching key
-	var variables []bbcloud.PipelineVariable
-	var envUUID string
-	switch scope {
-	case scopeWorkspace:
-		variables, err = client.ListWorkspaceVariables(ctx, workspace, bbcloud.VariableListOptions{})
-	case scopeDeployment:
-		if opts.Deployment == "" {
-			return fmt.Errorf("deployment environment name is required; use --deployment")
-		}
-		envUUID, err = resolveDeploymentEnvironment(ctx, client, workspace, repoSlug, opts.Deployment)
-		if err != nil {
-			return err
-		}
-		variables, err = client.ListDeploymentVariables(ctx, workspace, repoSlug, envUUID, bbcloud.VariableListOptions{})
-	default:
-		variables, err = client.ListRepositoryVariables(ctx, workspace, repoSlug, bbcloud.VariableListOptions{})
-	}
+	client, apiScope, err := scope.connect(ctx)
 	if err != nil {
 		return err
 	}
 
-	var found *bbcloud.PipelineVariable
-	for i := range variables {
-		if variables[i].Key == variableName {
-			found = &variables[i]
-			break
-		}
+	found, err := findVariable(ctx, client, apiScope, variableName)
+	if err != nil {
+		return err
 	}
-
-	location := workspace
-	switch scope {
-	case scopeRepository:
-		location = workspace + "/" + repoSlug
-	case scopeDeployment:
-		location = workspace + "/" + repoSlug + " (deployment: " + opts.Deployment + ")"
-	}
-
 	if found == nil {
-		return fmt.Errorf("variable %q not found in %s", variableName, location)
+		return fmt.Errorf("variable %q not found in %s", variableName, scope.location)
 	}
 
 	value := found.Value
@@ -419,10 +385,10 @@ func runGet(cmd *cobra.Command, f *cmdutil.Factory, opts *getOptions, variableNa
 		Key:        found.Key,
 		Value:      value,
 		Secured:    found.Secured,
-		Workspace:  workspace,
-		Repo:       repoSlug,
-		Deployment: opts.Deployment,
-		Scope:      scope,
+		Workspace:  scope.workspace,
+		Repo:       scope.repo,
+		Deployment: scope.deployment,
+		Scope:      scope.name,
 	}
 
 	return cmdutil.WriteOutput(cmd, ios.Out, payload, func() error {
@@ -437,17 +403,12 @@ func runGet(cmd *cobra.Command, f *cmdutil.Factory, opts *getOptions, variableNa
 // --- Delete Command ---
 
 type deleteOptions struct {
-	Workspace  string
-	Repo       string
-	Scope      string
-	Deployment string
-	Yes        bool
+	scopeOptions
+	Yes bool
 }
 
 func newDeleteCmd(f *cmdutil.Factory) *cobra.Command {
-	opts := &deleteOptions{
-		Scope: scopeRepository,
-	}
+	opts := &deleteOptions{}
 	cmd := &cobra.Command{
 		Use:     "delete <variable-name>",
 		Aliases: []string{"rm"},
@@ -471,17 +432,11 @@ This command is only available for Bitbucket Cloud contexts.`,
   bkt variable delete MY_VAR --yes`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if opts.Deployment != "" {
-				opts.Scope = scopeDeployment
-			}
 			return runDelete(cmd, f, opts, args[0])
 		},
 	}
 
-	cmd.Flags().StringVar(&opts.Workspace, "workspace", "", "Bitbucket workspace")
-	cmd.Flags().StringVarP(&opts.Repo, "repo", "R", "", "Repository slug")
-	cmd.Flags().StringVar(&opts.Scope, "scope", opts.Scope, "Variable scope: repository, workspace, or deployment")
-	cmd.Flags().StringVarP(&opts.Deployment, "deployment", "e", "", "Deployment environment name (implies --scope deployment)")
+	opts.addFlags(cmd)
 	cmd.Flags().BoolVarP(&opts.Yes, "yes", "y", false, "Skip confirmation prompt")
 
 	return cmd
@@ -493,42 +448,7 @@ func runDelete(cmd *cobra.Command, f *cmdutil.Factory, opts *deleteOptions, vari
 		return err
 	}
 
-	override := cmdutil.FlagValue(cmd, "context")
-	_, ctxCfg, host, err := cmdutil.ResolveContext(f, cmd, override)
-	if err != nil {
-		return err
-	}
-
-	if host.Kind != "cloud" {
-		return fmt.Errorf("pipeline variables are only available for Bitbucket Cloud; current context uses %s", host.Kind)
-	}
-
-	// Validate scope
-	scope := strings.ToLower(strings.TrimSpace(opts.Scope))
-	if scope != scopeRepository && scope != scopeWorkspace && scope != scopeDeployment {
-		return fmt.Errorf("invalid scope %q; must be 'repository', 'workspace', or 'deployment'", opts.Scope)
-	}
-
-	workspace := strings.TrimSpace(opts.Workspace)
-	if workspace == "" {
-		workspace = ctxCfg.Workspace
-	}
-	if workspace == "" {
-		return fmt.Errorf("workspace required; set with --workspace or configure the context default")
-	}
-
-	var repoSlug string
-	if scope == scopeRepository || scope == scopeDeployment {
-		repoSlug = strings.TrimSpace(opts.Repo)
-		if repoSlug == "" {
-			repoSlug = ctxCfg.DefaultRepo
-		}
-		if repoSlug == "" {
-			return fmt.Errorf("repository slug required; set with --repo or configure the context default")
-		}
-	}
-
-	client, err := cmdutil.NewCloudClient(host)
+	scope, err := opts.resolve(cmd, f)
 	if err != nil {
 		return err
 	}
@@ -536,51 +456,22 @@ func runDelete(cmd *cobra.Command, f *cmdutil.Factory, opts *deleteOptions, vari
 	ctx, cancel := context.WithTimeout(cmd.Context(), 30*time.Second)
 	defer cancel()
 
-	// List all variables and find the one with matching key
-	var variables []bbcloud.PipelineVariable
-	var envUUID string
-	switch scope {
-	case scopeWorkspace:
-		variables, err = client.ListWorkspaceVariables(ctx, workspace, bbcloud.VariableListOptions{})
-	case scopeDeployment:
-		if opts.Deployment == "" {
-			return fmt.Errorf("deployment environment name is required; use --deployment")
-		}
-		envUUID, err = resolveDeploymentEnvironment(ctx, client, workspace, repoSlug, opts.Deployment)
-		if err != nil {
-			return err
-		}
-		variables, err = client.ListDeploymentVariables(ctx, workspace, repoSlug, envUUID, bbcloud.VariableListOptions{})
-	default:
-		variables, err = client.ListRepositoryVariables(ctx, workspace, repoSlug, bbcloud.VariableListOptions{})
-	}
+	client, apiScope, err := scope.connect(ctx)
 	if err != nil {
 		return err
 	}
 
-	var found *bbcloud.PipelineVariable
-	for i := range variables {
-		if variables[i].Key == variableName {
-			found = &variables[i]
-			break
-		}
+	found, err := findVariable(ctx, client, apiScope, variableName)
+	if err != nil {
+		return err
 	}
-
-	location := workspace
-	switch scope {
-	case scopeRepository:
-		location = workspace + "/" + repoSlug
-	case scopeDeployment:
-		location = workspace + "/" + repoSlug + " (deployment: " + opts.Deployment + ")"
-	}
-
 	if found == nil {
-		return fmt.Errorf("variable %q not found in %s", variableName, location)
+		return fmt.Errorf("variable %q not found in %s", variableName, scope.location)
 	}
 
 	if !opts.Yes {
 		prompter := f.Prompt()
-		confirmed, err := prompter.Confirm(fmt.Sprintf("Delete variable %q from %s?", found.Key, location), false)
+		confirmed, err := prompter.Confirm(fmt.Sprintf("Delete variable %q from %s?", found.Key, scope.location), false)
 		if err != nil {
 			return err
 		}
@@ -590,15 +481,7 @@ func runDelete(cmd *cobra.Command, f *cmdutil.Factory, opts *deleteOptions, vari
 		}
 	}
 
-	switch scope {
-	case scopeWorkspace:
-		err = client.DeleteWorkspaceVariable(ctx, workspace, found.UUID)
-	case scopeDeployment:
-		err = client.DeleteDeploymentVariable(ctx, workspace, repoSlug, envUUID, found.UUID)
-	default:
-		err = client.DeleteRepositoryVariable(ctx, workspace, repoSlug, found.UUID)
-	}
-	if err != nil {
+	if err := client.DeleteVariable(ctx, apiScope, found.UUID); err != nil {
 		return err
 	}
 
@@ -612,14 +495,14 @@ func runDelete(cmd *cobra.Command, f *cmdutil.Factory, opts *deleteOptions, vari
 	}{
 		Key:        found.Key,
 		Deleted:    true,
-		Workspace:  workspace,
-		Repo:       repoSlug,
-		Deployment: opts.Deployment,
-		Scope:      scope,
+		Workspace:  scope.workspace,
+		Repo:       scope.repo,
+		Deployment: scope.deployment,
+		Scope:      scope.name,
 	}
 
 	return cmdutil.WriteOutput(cmd, ios.Out, payload, func() error {
-		_, err := fmt.Fprintf(ios.Out, "Deleted variable %q from %s.\n", found.Key, location)
+		_, err := fmt.Fprintf(ios.Out, "Deleted variable %q from %s.\n", found.Key, scope.location)
 		return err
 	})
 }
@@ -627,19 +510,14 @@ func runDelete(cmd *cobra.Command, f *cmdutil.Factory, opts *deleteOptions, vari
 // --- Set Command ---
 
 type setOptions struct {
-	Workspace  string
-	Repo       string
-	Scope      string
-	Deployment string
-	Body       string
-	Secured    bool
-	EnvFile    string
+	scopeOptions
+	Body    string
+	Secured bool
+	EnvFile string
 }
 
 func newSetCmd(f *cmdutil.Factory) *cobra.Command {
-	opts := &setOptions{
-		Scope: scopeRepository,
-	}
+	opts := &setOptions{}
 	cmd := &cobra.Command{
 		Use:   "set [<variable-name>]",
 		Short: "Create or update a pipeline variable (Cloud only)",
@@ -675,9 +553,6 @@ Lines starting with # are treated as comments.`,
   bkt variable set --env-file .env`,
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if opts.Deployment != "" {
-				opts.Scope = scopeDeployment
-			}
 			if opts.Body != "" && opts.EnvFile != "" {
 				return fmt.Errorf("cannot specify both --body and --env-file")
 			}
@@ -694,10 +569,7 @@ Lines starting with # are treated as comments.`,
 		},
 	}
 
-	cmd.Flags().StringVar(&opts.Workspace, "workspace", "", "Bitbucket workspace")
-	cmd.Flags().StringVarP(&opts.Repo, "repo", "R", "", "Repository slug")
-	cmd.Flags().StringVar(&opts.Scope, "scope", opts.Scope, "Variable scope: repository, workspace, or deployment")
-	cmd.Flags().StringVarP(&opts.Deployment, "deployment", "e", "", "Deployment environment name (implies --scope deployment)")
+	opts.addFlags(cmd)
 	cmd.Flags().StringVarP(&opts.Body, "body", "b", "", "Variable value")
 	cmd.Flags().BoolVarP(&opts.Secured, "secured", "s", false, "Mark variable as secured (secret)")
 	cmd.Flags().StringVarP(&opts.EnvFile, "env-file", "f", "", "Path to env file containing KEY=VALUE pairs")
@@ -721,39 +593,9 @@ func runSet(cmd *cobra.Command, f *cmdutil.Factory, opts *setOptions, variableNa
 		return err
 	}
 
-	override := cmdutil.FlagValue(cmd, "context")
-	_, ctxCfg, host, err := cmdutil.ResolveContext(f, cmd, override)
+	scope, err := opts.resolve(cmd, f)
 	if err != nil {
 		return err
-	}
-
-	if host.Kind != "cloud" {
-		return fmt.Errorf("pipeline variables are only available for Bitbucket Cloud; current context uses %s", host.Kind)
-	}
-
-	// Validate scope
-	scope := strings.ToLower(strings.TrimSpace(opts.Scope))
-	if scope != scopeRepository && scope != scopeWorkspace && scope != scopeDeployment {
-		return fmt.Errorf("invalid scope %q; must be 'repository', 'workspace', or 'deployment'", opts.Scope)
-	}
-
-	workspace := strings.TrimSpace(opts.Workspace)
-	if workspace == "" {
-		workspace = ctxCfg.Workspace
-	}
-	if workspace == "" {
-		return fmt.Errorf("workspace required; set with --workspace or configure the context default")
-	}
-
-	var repoSlug string
-	if scope == scopeRepository || scope == scopeDeployment {
-		repoSlug = strings.TrimSpace(opts.Repo)
-		if repoSlug == "" {
-			repoSlug = ctxCfg.DefaultRepo
-		}
-		if repoSlug == "" {
-			return fmt.Errorf("repository slug required; set with --repo or configure the context default")
-		}
 	}
 
 	// Validate variable name
@@ -792,42 +634,17 @@ func runSet(cmd *cobra.Command, f *cmdutil.Factory, opts *setOptions, variableNa
 		return fmt.Errorf("variable value is required; use --body to specify the value")
 	}
 
-	client, err := cmdutil.NewCloudClient(host)
-	if err != nil {
-		return err
-	}
-
 	ctx, cancel := context.WithTimeout(cmd.Context(), 30*time.Second)
 	defer cancel()
 
-	// Check if variable already exists
-	var variables []bbcloud.PipelineVariable
-	var envUUID string
-	switch scope {
-	case scopeWorkspace:
-		variables, err = client.ListWorkspaceVariables(ctx, workspace, bbcloud.VariableListOptions{})
-	case scopeDeployment:
-		if opts.Deployment == "" {
-			return fmt.Errorf("deployment environment name is required; use --deployment")
-		}
-		envUUID, err = resolveDeploymentEnvironment(ctx, client, workspace, repoSlug, opts.Deployment)
-		if err != nil {
-			return err
-		}
-		variables, err = client.ListDeploymentVariables(ctx, workspace, repoSlug, envUUID, bbcloud.VariableListOptions{})
-	default:
-		variables, err = client.ListRepositoryVariables(ctx, workspace, repoSlug, bbcloud.VariableListOptions{})
-	}
+	client, apiScope, err := scope.connect(ctx)
 	if err != nil {
 		return err
 	}
 
-	var existing *bbcloud.PipelineVariable
-	for i := range variables {
-		if variables[i].Key == variableName {
-			existing = &variables[i]
-			break
-		}
+	existing, err := findVariable(ctx, client, apiScope, variableName)
+	if err != nil {
+		return err
 	}
 
 	var result *bbcloud.PipelineVariable
@@ -840,64 +657,26 @@ func runSet(cmd *cobra.Command, f *cmdutil.Factory, opts *setOptions, variableNa
 		if cmd.Flags().Changed("secured") {
 			secured = opts.Secured
 		}
-		switch scope {
-		case scopeWorkspace:
-			result, err = client.UpdateWorkspaceVariable(ctx, workspace, existing.UUID, bbcloud.UpdateWorkspaceVariableInput{
-				Key:     variableName,
-				Value:   value,
-				Secured: secured,
-			})
-		case scopeDeployment:
-			result, err = client.UpdateDeploymentVariable(ctx, workspace, repoSlug, envUUID, existing.UUID, bbcloud.UpdateDeploymentVariableInput{
-				Key:     variableName,
-				Value:   value,
-				Secured: secured,
-			})
-		default:
-			result, err = client.UpdateRepositoryVariable(ctx, workspace, repoSlug, existing.UUID, bbcloud.UpdateRepositoryVariableInput{
-				Key:     variableName,
-				Value:   value,
-				Secured: secured,
-			})
-		}
+		result, err = client.UpdateVariable(ctx, apiScope, existing.UUID, bbcloud.VariableInput{
+			Key:     variableName,
+			Value:   value,
+			Secured: secured,
+		})
 		if err != nil {
 			return err
 		}
 		action = "Updated"
 	} else {
 		// Create new variable
-		switch scope {
-		case scopeWorkspace:
-			result, err = client.CreateWorkspaceVariable(ctx, workspace, bbcloud.CreateWorkspaceVariableInput{
-				Key:     variableName,
-				Value:   value,
-				Secured: opts.Secured,
-			})
-		case scopeDeployment:
-			result, err = client.CreateDeploymentVariable(ctx, workspace, repoSlug, envUUID, bbcloud.CreateDeploymentVariableInput{
-				Key:     variableName,
-				Value:   value,
-				Secured: opts.Secured,
-			})
-		default:
-			result, err = client.CreateRepositoryVariable(ctx, workspace, repoSlug, bbcloud.CreateRepositoryVariableInput{
-				Key:     variableName,
-				Value:   value,
-				Secured: opts.Secured,
-			})
-		}
+		result, err = client.CreateVariable(ctx, apiScope, bbcloud.VariableInput{
+			Key:     variableName,
+			Value:   value,
+			Secured: opts.Secured,
+		})
 		if err != nil {
 			return err
 		}
 		action = "Created"
-	}
-
-	location := workspace
-	switch scope {
-	case scopeRepository:
-		location = workspace + "/" + repoSlug
-	case scopeDeployment:
-		location = workspace + "/" + repoSlug + " (deployment: " + opts.Deployment + ")"
 	}
 
 	payload := struct {
@@ -914,14 +693,14 @@ func runSet(cmd *cobra.Command, f *cmdutil.Factory, opts *setOptions, variableNa
 		Key:        result.Key,
 		Secured:    result.Secured,
 		Action:     strings.ToLower(action),
-		Workspace:  workspace,
-		Repo:       repoSlug,
-		Deployment: opts.Deployment,
-		Scope:      scope,
+		Workspace:  scope.workspace,
+		Repo:       scope.repo,
+		Deployment: scope.deployment,
+		Scope:      scope.name,
 	}
 
 	return cmdutil.WriteOutput(cmd, ios.Out, payload, func() error {
-		_, err := fmt.Fprintf(ios.Out, "%s variable %q in %s.\n", action, result.Key, location)
+		_, err := fmt.Fprintf(ios.Out, "%s variable %q in %s.\n", action, result.Key, scope.location)
 		return err
 	})
 }
@@ -957,39 +736,9 @@ func runSetFromEnvFile(cmd *cobra.Command, f *cmdutil.Factory, opts *setOptions)
 		return err
 	}
 
-	override := cmdutil.FlagValue(cmd, "context")
-	_, ctxCfg, host, err := cmdutil.ResolveContext(f, cmd, override)
+	scope, err := opts.resolve(cmd, f)
 	if err != nil {
 		return err
-	}
-
-	if host.Kind != "cloud" {
-		return fmt.Errorf("pipeline variables are only available for Bitbucket Cloud; current context uses %s", host.Kind)
-	}
-
-	// Validate scope
-	scope := strings.ToLower(strings.TrimSpace(opts.Scope))
-	if scope != scopeRepository && scope != scopeWorkspace && scope != scopeDeployment {
-		return fmt.Errorf("invalid scope %q; must be 'repository', 'workspace', or 'deployment'", opts.Scope)
-	}
-
-	workspace := strings.TrimSpace(opts.Workspace)
-	if workspace == "" {
-		workspace = ctxCfg.Workspace
-	}
-	if workspace == "" {
-		return fmt.Errorf("workspace required; set with --workspace or configure the context default")
-	}
-
-	var repoSlug string
-	if scope == scopeRepository || scope == scopeDeployment {
-		repoSlug = strings.TrimSpace(opts.Repo)
-		if repoSlug == "" {
-			repoSlug = ctxCfg.DefaultRepo
-		}
-		if repoSlug == "" {
-			return fmt.Errorf("repository slug required; set with --repo or configure the context default")
-		}
 	}
 
 	// Parse env file
@@ -1009,32 +758,16 @@ func runSetFromEnvFile(cmd *cobra.Command, f *cmdutil.Factory, opts *setOptions)
 		}
 	}
 
-	client, err := cmdutil.NewCloudClient(host)
+	ctx, cancel := context.WithTimeout(cmd.Context(), 60*time.Second)
+	defer cancel()
+
+	client, apiScope, err := scope.connect(ctx)
 	if err != nil {
 		return err
 	}
 
-	ctx, cancel := context.WithTimeout(cmd.Context(), 60*time.Second)
-	defer cancel()
-
 	// Get existing variables
-	var existingVars []bbcloud.PipelineVariable
-	var envUUID string
-	switch scope {
-	case scopeWorkspace:
-		existingVars, err = client.ListWorkspaceVariables(ctx, workspace, bbcloud.VariableListOptions{})
-	case scopeDeployment:
-		if opts.Deployment == "" {
-			return fmt.Errorf("deployment environment name is required; use --deployment")
-		}
-		envUUID, err = resolveDeploymentEnvironment(ctx, client, workspace, repoSlug, opts.Deployment)
-		if err != nil {
-			return err
-		}
-		existingVars, err = client.ListDeploymentVariables(ctx, workspace, repoSlug, envUUID, bbcloud.VariableListOptions{})
-	default:
-		existingVars, err = client.ListRepositoryVariables(ctx, workspace, repoSlug, bbcloud.VariableListOptions{})
-	}
+	existingVars, err := client.ListVariables(ctx, apiScope, bbcloud.VariableListOptions{})
 	if err != nil {
 		return err
 	}
@@ -1080,26 +813,11 @@ func runSetFromEnvFile(cmd *cobra.Command, f *cmdutil.Factory, opts *setOptions)
 			if securedFlagChanged {
 				secured = opts.Secured
 			}
-			switch scope {
-			case scopeWorkspace:
-				_, err = client.UpdateWorkspaceVariable(ctx, workspace, existing.UUID, bbcloud.UpdateWorkspaceVariableInput{
-					Key:     key,
-					Value:   value,
-					Secured: secured,
-				})
-			case scopeDeployment:
-				_, err = client.UpdateDeploymentVariable(ctx, workspace, repoSlug, envUUID, existing.UUID, bbcloud.UpdateDeploymentVariableInput{
-					Key:     key,
-					Value:   value,
-					Secured: secured,
-				})
-			default:
-				_, err = client.UpdateRepositoryVariable(ctx, workspace, repoSlug, existing.UUID, bbcloud.UpdateRepositoryVariableInput{
-					Key:     key,
-					Value:   value,
-					Secured: secured,
-				})
-			}
+			_, err = client.UpdateVariable(ctx, apiScope, existing.UUID, bbcloud.VariableInput{
+				Key:     key,
+				Value:   value,
+				Secured: secured,
+			})
 			if err != nil {
 				return wrapFailure(fmt.Errorf("failed to update variable %q: %w", key, err))
 			}
@@ -1107,26 +825,11 @@ func runSetFromEnvFile(cmd *cobra.Command, f *cmdutil.Factory, opts *setOptions)
 		} else {
 			// Create new variable - use opts.Secured for new variables
 			secured = opts.Secured
-			switch scope {
-			case scopeWorkspace:
-				_, err = client.CreateWorkspaceVariable(ctx, workspace, bbcloud.CreateWorkspaceVariableInput{
-					Key:     key,
-					Value:   value,
-					Secured: secured,
-				})
-			case scopeDeployment:
-				_, err = client.CreateDeploymentVariable(ctx, workspace, repoSlug, envUUID, bbcloud.CreateDeploymentVariableInput{
-					Key:     key,
-					Value:   value,
-					Secured: secured,
-				})
-			default:
-				_, err = client.CreateRepositoryVariable(ctx, workspace, repoSlug, bbcloud.CreateRepositoryVariableInput{
-					Key:     key,
-					Value:   value,
-					Secured: secured,
-				})
-			}
+			_, err = client.CreateVariable(ctx, apiScope, bbcloud.VariableInput{
+				Key:     key,
+				Value:   value,
+				Secured: secured,
+			})
 			if err != nil {
 				return wrapFailure(fmt.Errorf("failed to create variable %q: %w", key, err))
 			}
@@ -1140,14 +843,6 @@ func runSetFromEnvFile(cmd *cobra.Command, f *cmdutil.Factory, opts *setOptions)
 		})
 	}
 
-	location := workspace
-	switch scope {
-	case scopeRepository:
-		location = workspace + "/" + repoSlug
-	case scopeDeployment:
-		location = workspace + "/" + repoSlug + " (deployment: " + opts.Deployment + ")"
-	}
-
 	payload := struct {
 		Workspace  string      `json:"workspace"`
 		Repository string      `json:"repository,omitempty"`
@@ -1155,10 +850,10 @@ func runSetFromEnvFile(cmd *cobra.Command, f *cmdutil.Factory, opts *setOptions)
 		Scope      string      `json:"scope"`
 		Variables  []varResult `json:"variables"`
 	}{
-		Workspace:  workspace,
-		Repository: repoSlug,
-		Deployment: opts.Deployment,
-		Scope:      scope,
+		Workspace:  scope.workspace,
+		Repository: scope.repo,
+		Deployment: scope.deployment,
+		Scope:      scope.name,
 		Variables:  results,
 	}
 
@@ -1175,13 +870,13 @@ func runSetFromEnvFile(cmd *cobra.Command, f *cmdutil.Factory, opts *setOptions)
 
 		switch {
 		case created > 0 && updated > 0:
-			_, err := fmt.Fprintf(ios.Out, "Created %d and updated %d variables in %s.\n", created, updated, location)
+			_, err := fmt.Fprintf(ios.Out, "Created %d and updated %d variables in %s.\n", created, updated, scope.location)
 			return err
 		case created > 0:
-			_, err := fmt.Fprintf(ios.Out, "Created %d variable(s) in %s.\n", created, location)
+			_, err := fmt.Fprintf(ios.Out, "Created %d variable(s) in %s.\n", created, scope.location)
 			return err
 		default:
-			_, err := fmt.Fprintf(ios.Out, "Updated %d variable(s) in %s.\n", updated, location)
+			_, err := fmt.Fprintf(ios.Out, "Updated %d variable(s) in %s.\n", updated, scope.location)
 			return err
 		}
 	})

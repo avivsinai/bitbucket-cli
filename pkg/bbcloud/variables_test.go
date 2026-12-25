@@ -3,54 +3,122 @@ package bbcloud
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 )
 
-func TestListRepositoryVariablesValidation(t *testing.T) {
-	client, err := New(Options{BaseURL: "https://api.bitbucket.org/2.0"})
+const (
+	testEnvironmentUUID = "{550e8400-e29b-41d4-a716-446655440000}"
+	testVariableUUID    = "{123e4567-e89b-12d3-a456-426614174000}"
+)
+
+func repositoryScope(t *testing.T) VariableScope {
+	t.Helper()
+	scope, err := RepositoryVariables("ws", "repo")
 	if err != nil {
-		t.Fatalf("New: %v", err)
+		t.Fatalf("RepositoryVariables: %v", err)
 	}
+	return scope
+}
 
-	ctx := context.Background()
-
+func TestVariableScopeValidation(t *testing.T) {
+	scope := func(_ VariableScope, err error) error { return err }
 	tests := []struct {
-		name          string
-		workspace     string
-		repoSlug      string
-		errorContains string
+		name string
+		err  error
+		want string
 	}{
-		{
-			name:          "missing workspace",
-			workspace:     "",
-			repoSlug:      "repo",
-			errorContains: "workspace and repository slug are required",
-		},
-		{
-			name:          "missing repo slug",
-			workspace:     "workspace",
-			repoSlug:      "",
-			errorContains: "workspace and repository slug are required",
-		},
+		{"repository without workspace", scope(RepositoryVariables("", "repo")), "workspace and repository slug are required"},
+		{"repository without slug", scope(RepositoryVariables("ws", "")), "workspace and repository slug are required"},
+		{"workspace without name", scope(WorkspaceVariables("")), "workspace is required"},
+		{"deployment without workspace", scope(DeploymentVariables("", "repo", testEnvironmentUUID)), "workspace and repository slug are required"},
+		{"deployment without environment", scope(DeploymentVariables("ws", "repo", "")), "environment UUID is required"},
+		{"deployment with malformed environment", scope(DeploymentVariables("ws", "repo", "not-a-uuid")), "environment UUID must be a canonical UUID"},
 	}
-
 	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			_, err := client.ListRepositoryVariables(ctx, tt.workspace, tt.repoSlug, VariableListOptions{})
-			if err == nil {
-				t.Fatalf("expected error containing %q, got nil", tt.errorContains)
-			}
-			if !strings.Contains(err.Error(), tt.errorContains) {
-				t.Errorf("expected error containing %q, got %q", tt.errorContains, err.Error())
-			}
-		})
+		if tt.err == nil || !strings.Contains(tt.err.Error(), tt.want) {
+			t.Errorf("%s: error = %v, want %q", tt.name, tt.err, tt.want)
+		}
 	}
 }
 
-func TestListRepositoryVariablesPagination(t *testing.T) {
+func TestVariableRequestsUseScopePath(t *testing.T) {
+	var requests []string
+	client := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests = append(requests, r.Method+" "+r.URL.Path+"?"+r.URL.RawQuery)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte("{}"))
+	}))
+	workspace, err := WorkspaceVariables("ws")
+	if err != nil {
+		t.Fatal(err)
+	}
+	deployment, err := DeploymentVariables("ws", "repo", testEnvironmentUUID)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	ctx := context.Background()
+	for collection, scope := range map[string]VariableScope{
+		"/repositories/ws/repo/pipelines_config/variables":                                            repositoryScope(t),
+		"/workspaces/ws/pipelines-config/variables":                                                   workspace,
+		"/repositories/ws/repo/deployments_config/environments/" + testEnvironmentUUID + "/variables": deployment,
+	} {
+		requests = nil
+		_, listErr := client.ListVariables(ctx, scope, VariableListOptions{Limit: 30})
+		_, createErr := client.CreateVariable(ctx, scope, VariableInput{Key: "VAR"})
+		_, updateErr := client.UpdateVariable(ctx, scope, testVariableUUID, VariableInput{Key: "VAR"})
+		deleteErr := client.DeleteVariable(ctx, scope, testVariableUUID)
+		if err := errors.Join(listErr, createErr, updateErr, deleteErr); err != nil {
+			t.Fatalf("%s: %v", collection, err)
+		}
+		want := []string{
+			"GET " + collection + "?pagelen=30",
+			"POST " + collection + "?",
+			"PUT " + collection + "/" + testVariableUUID + "?",
+			"DELETE " + collection + "/" + testVariableUUID + "?",
+		}
+		if !slices.Equal(requests, want) {
+			t.Errorf("requests = %q, want %q", requests, want)
+		}
+	}
+}
+
+func TestVariableValidationMakesNoRequest(t *testing.T) {
+	client := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
+	}))
+	ctx := context.Background()
+	scope := repositoryScope(t)
+	update := func(uuid, key string) error {
+		_, err := client.UpdateVariable(ctx, scope, uuid, VariableInput{Key: key})
+		return err
+	}
+	_, createErr := client.CreateVariable(ctx, scope, VariableInput{Value: "value"})
+	tests := []struct {
+		name string
+		err  error
+		want string
+	}{
+		{"create without key", createErr, "variable key is required"},
+		{"update without key", update(testVariableUUID, ""), "variable key is required"},
+		{"update without UUID", update("", "VAR"), "variable UUID is required"},
+		{"update with malformed UUID", update("not-a-uuid", "VAR"), "variable UUID must be a canonical UUID"},
+		{"delete without UUID", client.DeleteVariable(ctx, scope, ""), "variable UUID is required"},
+		{"delete with malformed UUID", client.DeleteVariable(ctx, scope, "not-a-uuid"), "variable UUID must be a canonical UUID"},
+	}
+	for _, tt := range tests {
+		if tt.err == nil || !strings.Contains(tt.err.Error(), tt.want) {
+			t.Errorf("%s: error = %v, want %q", tt.name, tt.err, tt.want)
+		}
+	}
+}
+
+func TestListVariablesPagination(t *testing.T) {
 	var requestCount int
 	var serverURL string
 
@@ -88,9 +156,9 @@ func TestListRepositoryVariablesPagination(t *testing.T) {
 	}
 
 	ctx := context.Background()
-	variables, err := client.ListRepositoryVariables(ctx, "ws", "repo", VariableListOptions{})
+	variables, err := client.ListVariables(ctx, repositoryScope(t), VariableListOptions{})
 	if err != nil {
-		t.Fatalf("ListRepositoryVariables: %v", err)
+		t.Fatalf("ListVariables: %v", err)
 	}
 
 	if len(variables) != 3 {
@@ -101,7 +169,7 @@ func TestListRepositoryVariablesPagination(t *testing.T) {
 	}
 }
 
-func TestListRepositoryVariablesRespectsLimit(t *testing.T) {
+func TestListVariablesRespectsLimit(t *testing.T) {
 	var requestCount int
 	var serverURL string
 
@@ -128,9 +196,9 @@ func TestListRepositoryVariablesRespectsLimit(t *testing.T) {
 	}
 
 	ctx := context.Background()
-	variables, err := client.ListRepositoryVariables(ctx, "ws", "repo", VariableListOptions{Limit: 2})
+	variables, err := client.ListVariables(ctx, repositoryScope(t), VariableListOptions{Limit: 2})
 	if err != nil {
-		t.Fatalf("ListRepositoryVariables: %v", err)
+		t.Fatalf("ListVariables: %v", err)
 	}
 
 	if len(variables) != 2 {
@@ -141,58 +209,7 @@ func TestListRepositoryVariablesRespectsLimit(t *testing.T) {
 	}
 }
 
-func TestCreateRepositoryVariableValidation(t *testing.T) {
-	client, err := New(Options{BaseURL: "https://api.bitbucket.org/2.0"})
-	if err != nil {
-		t.Fatalf("New: %v", err)
-	}
-
-	ctx := context.Background()
-
-	tests := []struct {
-		name          string
-		workspace     string
-		repoSlug      string
-		input         CreateRepositoryVariableInput
-		errorContains string
-	}{
-		{
-			name:          "missing workspace",
-			workspace:     "",
-			repoSlug:      "repo",
-			input:         CreateRepositoryVariableInput{Key: "VAR1", Value: "value"},
-			errorContains: "workspace and repository slug are required",
-		},
-		{
-			name:          "missing repo slug",
-			workspace:     "workspace",
-			repoSlug:      "",
-			input:         CreateRepositoryVariableInput{Key: "VAR1", Value: "value"},
-			errorContains: "workspace and repository slug are required",
-		},
-		{
-			name:          "missing key",
-			workspace:     "workspace",
-			repoSlug:      "repo",
-			input:         CreateRepositoryVariableInput{Key: "", Value: "value"},
-			errorContains: "variable key is required",
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			_, err := client.CreateRepositoryVariable(ctx, tt.workspace, tt.repoSlug, tt.input)
-			if err == nil {
-				t.Fatalf("expected error containing %q, got nil", tt.errorContains)
-			}
-			if !strings.Contains(err.Error(), tt.errorContains) {
-				t.Errorf("expected error containing %q, got %q", tt.errorContains, err.Error())
-			}
-		})
-	}
-}
-
-func TestCreateRepositoryVariable(t *testing.T) {
+func TestCreateVariable(t *testing.T) {
 	var capturedBody map[string]any
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -218,13 +235,13 @@ func TestCreateRepositoryVariable(t *testing.T) {
 	}
 
 	ctx := context.Background()
-	variable, err := client.CreateRepositoryVariable(ctx, "ws", "repo", CreateRepositoryVariableInput{
+	variable, err := client.CreateVariable(ctx, repositoryScope(t), VariableInput{
 		Key:     "MY_VAR",
 		Value:   "secret",
 		Secured: true,
 	})
 	if err != nil {
-		t.Fatalf("CreateRepositoryVariable: %v", err)
+		t.Fatalf("CreateVariable: %v", err)
 	}
 
 	if variable.Key != "MY_VAR" {
@@ -242,122 +259,6 @@ func TestCreateRepositoryVariable(t *testing.T) {
 	}
 	if capturedBody["secured"] != true {
 		t.Errorf("expected request body secured=true, got %v", capturedBody["secured"])
-	}
-}
-
-func TestUpdateRepositoryVariableValidation(t *testing.T) {
-	client, err := New(Options{BaseURL: "https://api.bitbucket.org/2.0"})
-	if err != nil {
-		t.Fatalf("New: %v", err)
-	}
-
-	ctx := context.Background()
-
-	tests := []struct {
-		name          string
-		workspace     string
-		repoSlug      string
-		uuid          string
-		input         UpdateRepositoryVariableInput
-		errorContains string
-	}{
-		{
-			name:          "missing workspace",
-			workspace:     "",
-			repoSlug:      "repo",
-			uuid:          "{uuid}",
-			input:         UpdateRepositoryVariableInput{Key: "VAR1", Value: "value"},
-			errorContains: "workspace and repository slug are required",
-		},
-		{
-			name:          "missing uuid",
-			workspace:     "workspace",
-			repoSlug:      "repo",
-			uuid:          "",
-			input:         UpdateRepositoryVariableInput{Key: "VAR1", Value: "value"},
-			errorContains: "variable UUID is required",
-		},
-		{
-			name:          "missing key",
-			workspace:     "workspace",
-			repoSlug:      "repo",
-			uuid:          "{uuid}",
-			input:         UpdateRepositoryVariableInput{Key: "", Value: "value"},
-			errorContains: "variable key is required",
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			_, err := client.UpdateRepositoryVariable(ctx, tt.workspace, tt.repoSlug, tt.uuid, tt.input)
-			if err == nil {
-				t.Fatalf("expected error containing %q, got nil", tt.errorContains)
-			}
-			if !strings.Contains(err.Error(), tt.errorContains) {
-				t.Errorf("expected error containing %q, got %q", tt.errorContains, err.Error())
-			}
-		})
-	}
-}
-
-func TestDeleteRepositoryVariableValidation(t *testing.T) {
-	client, err := New(Options{BaseURL: "https://api.bitbucket.org/2.0"})
-	if err != nil {
-		t.Fatalf("New: %v", err)
-	}
-
-	ctx := context.Background()
-
-	tests := []struct {
-		name          string
-		workspace     string
-		repoSlug      string
-		uuid          string
-		errorContains string
-	}{
-		{
-			name:          "missing workspace",
-			workspace:     "",
-			repoSlug:      "repo",
-			uuid:          "{uuid}",
-			errorContains: "workspace and repository slug are required",
-		},
-		{
-			name:          "missing uuid",
-			workspace:     "workspace",
-			repoSlug:      "repo",
-			uuid:          "",
-			errorContains: "variable UUID is required",
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			err := client.DeleteRepositoryVariable(ctx, tt.workspace, tt.repoSlug, tt.uuid)
-			if err == nil {
-				t.Fatalf("expected error containing %q, got nil", tt.errorContains)
-			}
-			if !strings.Contains(err.Error(), tt.errorContains) {
-				t.Errorf("expected error containing %q, got %q", tt.errorContains, err.Error())
-			}
-		})
-	}
-}
-
-func TestListWorkspaceVariablesValidation(t *testing.T) {
-	client, err := New(Options{BaseURL: "https://api.bitbucket.org/2.0"})
-	if err != nil {
-		t.Fatalf("New: %v", err)
-	}
-
-	ctx := context.Background()
-
-	_, err = client.ListWorkspaceVariables(ctx, "", VariableListOptions{})
-	if err == nil {
-		t.Fatal("expected error for missing workspace, got nil")
-	}
-	if !strings.Contains(err.Error(), "workspace is required") {
-		t.Errorf("expected error about workspace, got %q", err.Error())
 	}
 }
 
@@ -394,161 +295,5 @@ func TestListDeploymentEnvironments(t *testing.T) {
 	}
 	if environments[0].Name != "production" {
 		t.Errorf("expected first environment to be production, got %s", environments[0].Name)
-	}
-}
-
-func TestListDeploymentVariables(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !strings.Contains(r.URL.Path, "/deployments_config/environments/") {
-			t.Errorf("expected path to contain /deployments_config/environments/, got %s", r.URL.Path)
-		}
-
-		w.Header().Set("Content-Type", "application/json")
-		resp := listPage[PipelineVariable]{
-			Values: []PipelineVariable{
-				{UUID: "{var-1}", Key: "DEPLOY_VAR", Value: "value1"},
-			},
-		}
-		_ = json.NewEncoder(w).Encode(resp)
-	}))
-	t.Cleanup(server.Close)
-
-	client, err := New(Options{BaseURL: server.URL})
-	if err != nil {
-		t.Fatalf("New: %v", err)
-	}
-
-	ctx := context.Background()
-	variables, err := client.ListDeploymentVariables(ctx, "ws", "repo", "{550e8400-e29b-41d4-a716-446655440000}", VariableListOptions{})
-	if err != nil {
-		t.Fatalf("ListDeploymentVariables: %v", err)
-	}
-
-	if len(variables) != 1 {
-		t.Errorf("expected 1 variable, got %d", len(variables))
-	}
-	if variables[0].Key != "DEPLOY_VAR" {
-		t.Errorf("expected key DEPLOY_VAR, got %s", variables[0].Key)
-	}
-}
-
-func TestVariableUUIDValidationRejectsMalformedUUIDsBeforeRequest(t *testing.T) {
-	var hits int
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		hits++
-		w.Header().Set("Content-Type", "application/json")
-		if r.Method == http.MethodDelete {
-			w.WriteHeader(http.StatusNoContent)
-			return
-		}
-		_ = json.NewEncoder(w).Encode(PipelineVariable{UUID: "{123e4567-e89b-12d3-a456-426614174000}", Key: "VAR"})
-	}))
-	t.Cleanup(server.Close)
-
-	client, err := New(Options{BaseURL: server.URL})
-	if err != nil {
-		t.Fatalf("New: %v", err)
-	}
-
-	ctx := context.Background()
-	validEnvironmentUUID := "{550e8400-e29b-41d4-a716-446655440000}"
-	validVariableUUID := "{123e4567-e89b-12d3-a456-426614174000}"
-	tests := []struct {
-		name string
-		call func() error
-		want string
-	}{
-		{
-			name: "update repository variable",
-			call: func() error {
-				_, err := client.UpdateRepositoryVariable(ctx, "ws", "repo", "not-a-uuid", UpdateRepositoryVariableInput{Key: "VAR"})
-				return err
-			},
-			want: "variable UUID must be a canonical UUID",
-		},
-		{
-			name: "delete repository variable",
-			call: func() error {
-				return client.DeleteRepositoryVariable(ctx, "ws", "repo", "not-a-uuid")
-			},
-			want: "variable UUID must be a canonical UUID",
-		},
-		{
-			name: "update workspace variable",
-			call: func() error {
-				_, err := client.UpdateWorkspaceVariable(ctx, "ws", "not-a-uuid", UpdateWorkspaceVariableInput{Key: "VAR"})
-				return err
-			},
-			want: "variable UUID must be a canonical UUID",
-		},
-		{
-			name: "delete workspace variable",
-			call: func() error {
-				return client.DeleteWorkspaceVariable(ctx, "ws", "not-a-uuid")
-			},
-			want: "variable UUID must be a canonical UUID",
-		},
-		{
-			name: "list deployment variables",
-			call: func() error {
-				_, err := client.ListDeploymentVariables(ctx, "ws", "repo", "not-a-uuid", VariableListOptions{})
-				return err
-			},
-			want: "environment UUID must be a canonical UUID",
-		},
-		{
-			name: "create deployment variable",
-			call: func() error {
-				_, err := client.CreateDeploymentVariable(ctx, "ws", "repo", "not-a-uuid", CreateDeploymentVariableInput{Key: "VAR"})
-				return err
-			},
-			want: "environment UUID must be a canonical UUID",
-		},
-		{
-			name: "update deployment variable environment",
-			call: func() error {
-				_, err := client.UpdateDeploymentVariable(ctx, "ws", "repo", "not-a-uuid", validVariableUUID, UpdateDeploymentVariableInput{Key: "VAR"})
-				return err
-			},
-			want: "environment UUID must be a canonical UUID",
-		},
-		{
-			name: "update deployment variable",
-			call: func() error {
-				_, err := client.UpdateDeploymentVariable(ctx, "ws", "repo", validEnvironmentUUID, "not-a-uuid", UpdateDeploymentVariableInput{Key: "VAR"})
-				return err
-			},
-			want: "variable UUID must be a canonical UUID",
-		},
-		{
-			name: "delete deployment variable environment",
-			call: func() error {
-				return client.DeleteDeploymentVariable(ctx, "ws", "repo", "not-a-uuid", validVariableUUID)
-			},
-			want: "environment UUID must be a canonical UUID",
-		},
-		{
-			name: "delete deployment variable",
-			call: func() error {
-				return client.DeleteDeploymentVariable(ctx, "ws", "repo", validEnvironmentUUID, "not-a-uuid")
-			},
-			want: "variable UUID must be a canonical UUID",
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			hits = 0
-			err := tt.call()
-			if err == nil {
-				t.Fatal("expected error")
-			}
-			if !strings.Contains(err.Error(), tt.want) {
-				t.Fatalf("error = %q, want substring %q", err, tt.want)
-			}
-			if hits != 0 {
-				t.Fatalf("expected local validation to avoid HTTP requests, got %d", hits)
-			}
-		})
 	}
 }
