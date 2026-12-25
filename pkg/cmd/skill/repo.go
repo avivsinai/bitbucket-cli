@@ -2,6 +2,7 @@ package skill
 
 import (
 	"fmt"
+	"net"
 
 	"github.com/spf13/cobra"
 
@@ -61,6 +62,20 @@ func resolveArgHost(f *cmdutil.Factory, override, arg string, ref source.RepoRef
 			return nil, contextErr
 		}
 		return contextHost, nil
+	}
+
+	// An entry for the exact host and port wins. Without one, the host name
+	// alone decides, because an entry may leave out the port of a repository URL.
+	if name, _, err := net.SplitHostPort(ref.Host); err == nil {
+		cfg, err := f.ResolveConfig()
+		if err != nil {
+			return nil, err
+		}
+		if _, ok := cfg.Hosts[ref.Host]; !ok {
+			if _, urlHost, err := cmdutil.ResolveHost(f, override, name); err == nil {
+				return urlHost, nil
+			}
+		}
 	}
 
 	if _, urlHost, err := cmdutil.ResolveHost(f, override, ref.Host); err == nil {
