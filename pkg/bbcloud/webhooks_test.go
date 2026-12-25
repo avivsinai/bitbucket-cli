@@ -7,6 +7,7 @@ import (
 	"testing"
 )
 
+// Without pagelen the server sends 10 webhooks per page.
 func TestListWebhooksFollowsNextLinks(t *testing.T) {
 	var got []string
 	client := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -25,7 +26,7 @@ func TestListWebhooksFollowsNextLinks(t *testing.T) {
 	if len(hooks) != 2 || hooks[0].UUID != "{a}" || hooks[1].UUID != "{b}" {
 		t.Errorf("hooks = %+v, want {a} and {b}", hooks)
 	}
-	if want := []string{"/repositories/ws/repo/hooks", "/repositories/ws/repo/hooks?page=2"}; !slices.Equal(got, want) {
+	if want := []string{"/repositories/ws/repo/hooks?pagelen=100", "/repositories/ws/repo/hooks?page=2"}; !slices.Equal(got, want) {
 		t.Errorf("requests = %q, want %q", got, want)
 	}
 }

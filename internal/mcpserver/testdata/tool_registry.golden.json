@@ -22,7 +22,7 @@
       "name": "max_list_limit",
       "value": 100,
       "unit": "items",
-      "description": "maximum returned items for bounded list and check tools"
+      "description": "maximum returned items for bounded list and check tools; Bitbucket Cloud pull request lists return at most 50"
     },
     {
       "name": "comment_body_limit",

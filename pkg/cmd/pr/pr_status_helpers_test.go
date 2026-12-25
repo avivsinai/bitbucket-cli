@@ -115,6 +115,35 @@ func TestExecuteStatusCheckReturnsErrSilentOnFailedBuilds(t *testing.T) {
 	}
 }
 
+// Exit code 1 means that a build failed. A wait that could not read the status
+// used to exit 1 too.
+func TestExecuteStatusCheckExitCodeWhenStatusCannotBeRead(t *testing.T) {
+	err := executeStatusCheck(&checksResult{
+		ctx: context.Background(),
+		ios: &iostreams.IOStreams{Out: &bytes.Buffer{}, ErrOut: &bytes.Buffer{}},
+		cmd: newStatusCheckTestCommand(),
+		opts: &checksOptions{
+			ID:          42,
+			Wait:        true,
+			Interval:    time.Millisecond,
+			MaxInterval: time.Millisecond,
+			waitForPoll: noWaitPoll,
+		},
+		fetchFunc: func() ([]types.CommitStatus, error) {
+			return nil, errors.New("502 Bad Gateway")
+		},
+		commitSHA: "abc123def456",
+		payload:   map[string]any{},
+	})
+	var exitErr *cmdutil.ExitError
+	if !errors.As(err, &exitErr) || exitErr.Code != 8 {
+		t.Fatalf("err = %#v, want exit code 8", err)
+	}
+	if !strings.Contains(exitErr.Msg, "502 Bad Gateway") {
+		t.Fatalf("message = %q, want the cause", exitErr.Msg)
+	}
+}
+
 // CI often registers its first build some seconds after a push. An empty first
 // poll used to end the wait with exit 0.
 func TestExecuteStatusCheckWaitsForFirstBuild(t *testing.T) {

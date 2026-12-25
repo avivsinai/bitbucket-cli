@@ -3109,8 +3109,10 @@ the source branch's latest commit. On Cloud, the source commit hash from the
 pull request is used.
 
 Exit codes in --wait mode: 0 = at least one build exists and all passed,
-1 = a build failed, was stopped, or was cancelled, 8 = no build appeared or
-timed out with builds still pending, 130 = interrupted.`,
+1 = a build failed, was stopped, or was cancelled, or an error came before the
+wait started, 8 = the result is not known: no build appeared, the wait timed out
+with builds still pending, or the status could not be read 3 times in a row,
+130 = interrupted.`,
 		Example: `  # Show current build status
   bkt pr checks 42
 
@@ -3362,7 +3364,8 @@ func executeStatusCheck(r *checksResult) error {
 		}
 		// A wait that timed out still reports the last statuses it saw.
 		if err != nil && !errors.Is(err, context.DeadlineExceeded) {
-			return err
+			// Exit code 1 would say that a build failed.
+			return &cmdutil.ExitError{Code: 8, Msg: fmt.Sprintf("Error: %v", err)}
 		}
 		if err == nil && len(statuses) == 0 {
 			_, _ = fmt.Fprintf(r.ios.ErrOut, "\nNo builds found after waiting %s\n", noBuildsGrace)

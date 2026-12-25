@@ -11,7 +11,7 @@ import (
 // RepoRef identifies the repository a user asked for, before it is bound to a
 // configured Bitbucket host.
 type RepoRef struct {
-	Host  string // hostname when the argument was a URL; empty for OWNER/REPO shorthand
+	Host  string // host, with any non-default http(s) port, when the argument was a URL; empty for OWNER/REPO shorthand
 	Kind  string // "cloud" or "dc" when derivable from a URL; empty otherwise
 	Owner string // Cloud workspace or Data Center project key
 	Slug  string

@@ -26,9 +26,10 @@ type WebhookInput struct {
 
 // ListWebhooks enumerates repository webhooks.
 func (c *Client) ListWebhooks(ctx context.Context, workspace, repoSlug string) ([]Webhook, error) {
-	path := fmt.Sprintf("/repositories/%s/%s/hooks",
+	path := fmt.Sprintf("/repositories/%s/%s/hooks?pagelen=%d",
 		url.PathEscape(workspace),
 		url.PathEscape(repoSlug),
+		maxPageLen,
 	)
 
 	hooks, err := collect[Webhook](ctx, c, path, 0)
