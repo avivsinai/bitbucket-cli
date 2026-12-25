@@ -5,6 +5,8 @@ All notable changes to this project will be documented here. The format follows
 [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
+
+## [0.46.0] - 2026-12-25
 ### Changed
 - `bkt pr checks --wait`, `bkt pipeline run --wait`, and `bkt pipeline view --wait` now slow down to one poll about every 30 seconds instead of every 2 minutes, so they report the end of a long build sooner. Set `--max-interval 2m` for the old rate. An `--interval` above 30 seconds also raises the maximum when you do not set `--max-interval`. After a failed status request the wait can still grow to 2 minutes, so an outage of about 3 minutes late in a build does not stop the command.
 - `bkt admin logging set` without `--level` and `--async` is now an error.
@@ -25,6 +27,7 @@ All notable changes to this project will be documented here. The format follows
 - `bkt admin logging set` sends only the settings you give. `--level` alone also turned async logging off, and `--async` alone sent an empty level.
 - `bkt webhook list` reads all pages. It stopped after the first page without a warning. On Bitbucket Cloud it asks for 100 webhooks per page instead of 10.
 - Lists use the largest page for `--limit 0` and for limits above 100. They used pages of 20 to 30, so a large list needed up to 5 times more requests and could stop at the command's time limit. Cloud pull request lists ask for at most 50 per page, and Cloud build statuses are read 100 per page.
+
 
 ## [0.45.0] - 2026-12-24
 ### Security
@@ -1181,7 +1184,8 @@ All notable changes to this project will be documented here. The format follows
 ## [0.1.0] - 2025-10-26
 - Initial public release of `bkt`.
 
-[Unreleased]: https://github.com/avivsinai/bitbucket-cli/compare/v0.45.0...HEAD
+[Unreleased]: https://github.com/avivsinai/bitbucket-cli/compare/v0.46.0...HEAD
+[0.46.0]: https://github.com/avivsinai/bitbucket-cli/compare/v0.45.0...v0.46.0
 [0.45.0]: https://github.com/avivsinai/bitbucket-cli/compare/v0.44.0...v0.45.0
 [0.44.0]: https://github.com/avivsinai/bitbucket-cli/compare/v0.43.1...v0.44.0
 [0.43.1]: https://github.com/avivsinai/bitbucket-cli/compare/v0.43.0...v0.43.1
