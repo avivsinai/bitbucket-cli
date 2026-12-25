@@ -28,12 +28,6 @@ type BranchListOptions struct {
 	Limit  int
 }
 
-// branchListPage wraps paginated branch responses.
-type branchListPage struct {
-	Values []Branch `json:"values"`
-	Next   string   `json:"next"`
-}
-
 // ListBranches lists repository branches.
 func (c *Client) ListBranches(ctx context.Context, workspace, repoSlug string, opts BranchListOptions) ([]Branch, error) {
 	if workspace == "" || repoSlug == "" {
@@ -54,34 +48,5 @@ func (c *Client) ListBranches(ctx context.Context, workspace, repoSlug string, o
 		strings.Join(params, "&"),
 	)
 
-	var branches []Branch
-	for path != "" {
-		req, err := c.http.NewRequest(ctx, "GET", path, nil)
-		if err != nil {
-			return nil, err
-		}
-
-		var page branchListPage
-		if err := c.http.Do(req, &page); err != nil {
-			return nil, err
-		}
-
-		branches = append(branches, page.Values...)
-
-		if opts.Limit > 0 && len(branches) >= opts.Limit {
-			branches = branches[:opts.Limit]
-			break
-		}
-
-		if page.Next == "" {
-			break
-		}
-		nextURL, err := url.Parse(page.Next)
-		if err != nil {
-			return nil, err
-		}
-		path = nextURL.RequestURI()
-	}
-
-	return branches, nil
+	return collect[Branch](ctx, c, path, opts.Limit)
 }

@@ -990,37 +990,7 @@ func (c *Client) ListPullRequestComments(ctx context.Context, workspace, repoSlu
 		pageLen,
 	)
 
-	var comments []PullRequestComment
-	for path != "" {
-		req, err := c.http.NewRequest(ctx, "GET", path, nil)
-		if err != nil {
-			return nil, err
-		}
-
-		var page pullRequestCommentListPage
-		if err := c.http.Do(req, &page); err != nil {
-			return nil, err
-		}
-
-		comments = append(comments, page.Values...)
-
-		if limit > 0 && len(comments) >= limit {
-			comments = comments[:limit]
-			break
-		}
-
-		if page.Next == "" {
-			break
-		}
-
-		nextURL, err := url.Parse(page.Next)
-		if err != nil {
-			return nil, err
-		}
-		path = nextURL.RequestURI()
-	}
-
-	return comments, nil
+	return collect[PullRequestComment](ctx, c, path, limit)
 }
 
 // GetPullRequestComment retrieves a single pull request comment.

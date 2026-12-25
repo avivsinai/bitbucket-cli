@@ -33,39 +33,14 @@ func (c *Client) ListBranches(ctx context.Context, projectKey, repoSlug string, 
 		query += "&filterText=" + url.QueryEscape(opts.Filter)
 	}
 
-	start := 0
-	var branches []Branch
-
-	for {
-		u := fmt.Sprintf("/rest/api/1.0/projects/%s/repos/%s/branches?%s&start=%d",
+	return collect(opts.Limit, 0, func(_, start int) (*paged[Branch], error) {
+		return getPage[Branch](ctx, c, fmt.Sprintf("/rest/api/1.0/projects/%s/repos/%s/branches?%s&start=%d",
 			url.PathEscape(projectKey),
 			url.PathEscape(repoSlug),
 			query,
 			start,
-		)
-		req, err := c.http.NewRequest(ctx, "GET", u, nil)
-		if err != nil {
-			return nil, err
-		}
-
-		var resp paged[Branch]
-		if err := c.http.Do(req, &resp); err != nil {
-			return nil, err
-		}
-
-		branches = append(branches, resp.Values...)
-
-		if resp.IsLastPage || len(resp.Values) == 0 || (opts.Limit > 0 && len(branches) >= opts.Limit) {
-			if opts.Limit > 0 && len(branches) > opts.Limit {
-				branches = branches[:opts.Limit]
-			}
-			break
-		}
-
-		start = resp.NextPageStart
-	}
-
-	return branches, nil
+		))
+	})
 }
 
 // CreateBranchInput describes branch creation payload.

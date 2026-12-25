@@ -785,3 +785,17 @@ func TestListsRequestTheLargestPageForLargeLimits(t *testing.T) {
 		})
 	}
 }
+
+// Only the reviewer group list noticed a next page that is not after the
+// current one; the other lists collected the same page again and again.
+func TestListProjectsRejectsNonAdvancingPagination(t *testing.T) {
+	client := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(paged[Project]{Values: []Project{{Key: "ONE"}}})
+	}))
+
+	projects, err := client.ListProjects(context.Background(), 3)
+	if err == nil || !strings.Contains(err.Error(), "did not advance") {
+		t.Fatalf("projects = %+v, err = %v, want a pagination error", projects, err)
+	}
+}

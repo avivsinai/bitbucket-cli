@@ -226,10 +226,42 @@ func pageLenFor(limit, maximum int) int {
 	return limit
 }
 
-// PipelinePage encapsulates paginated pipeline results.
-type PipelinePage struct {
-	Values []Pipeline `json:"values"`
-	Next   string     `json:"next"`
+// listPage is one page of a list. Next is the URL of the page after it; empty
+// means the last page.
+type listPage[T any] struct {
+	Values []T    `json:"values"`
+	Next   string `json:"next"`
+}
+
+// collect reads the list at path, follows its next links, and returns at most
+// limit items, where limit <= 0 means all items. The caller puts pagelen in path.
+func collect[T any](ctx context.Context, c *Client, path string, limit int) ([]T, error) {
+	var items []T
+	for {
+		req, err := c.http.NewRequest(ctx, "GET", path, nil)
+		if err != nil {
+			return nil, err
+		}
+
+		var page listPage[T]
+		if err := c.http.Do(req, &page); err != nil {
+			return nil, err
+		}
+		items = append(items, page.Values...)
+
+		if limit > 0 && len(items) >= limit {
+			return items[:limit], nil
+		}
+		if page.Next == "" {
+			return items, nil
+		}
+
+		next, err := url.Parse(page.Next)
+		if err != nil {
+			return nil, err
+		}
+		path = next.RequestURI()
+	}
 }
 
 // ListPipelines lists recent pipelines.
@@ -246,46 +278,7 @@ func (c *Client) ListPipelines(ctx context.Context, workspace, repoSlug string, 
 		pageLen,
 	)
 
-	var pipelines []Pipeline
-
-	for path != "" {
-		req, err := c.http.NewRequest(ctx, "GET", path, nil)
-		if err != nil {
-			return nil, err
-		}
-
-		var page PipelinePage
-		if err := c.http.Do(req, &page); err != nil {
-			return nil, err
-		}
-
-		pipelines = append(pipelines, page.Values...)
-
-		if limit > 0 && len(pipelines) >= limit {
-			pipelines = pipelines[:limit]
-			break
-		}
-
-		if page.Next == "" {
-			break
-		}
-
-		nextURL, err := url.Parse(page.Next)
-		if err != nil {
-			return nil, err
-		}
-		if nextURL.IsAbs() {
-			if uri := nextURL.RequestURI(); uri != "" {
-				path = uri
-			} else {
-				path = nextURL.String()
-			}
-		} else {
-			path = nextURL.String()
-		}
-	}
-
-	return pipelines, nil
+	return collect[Pipeline](ctx, c, path, limit)
 }
 
 // RepositoryListPage encapsulates paginated repository responses.
@@ -759,34 +752,7 @@ func (c *Client) CommitStatuses(ctx context.Context, workspace, repoSlug, commit
 		maxPageLen,
 	)
 
-	var statuses []CommitStatus
-	for path != "" {
-		req, err := c.http.NewRequest(ctx, "GET", path, nil)
-		if err != nil {
-			return nil, err
-		}
-
-		var resp struct {
-			Values []CommitStatus `json:"values"`
-			Next   string         `json:"next"`
-		}
-		if err := c.http.Do(req, &resp); err != nil {
-			return nil, err
-		}
-
-		statuses = append(statuses, resp.Values...)
-
-		if resp.Next == "" {
-			break
-		}
-		nextURL, err := url.Parse(resp.Next)
-		if err != nil {
-			return nil, err
-		}
-		path = nextURL.RequestURI()
-	}
-
-	return statuses, nil
+	return collect[CommitStatus](ctx, c, path, 0)
 }
 
 // CommitStatusesPage is one bounded Cloud commit-status page. Next is an

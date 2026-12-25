@@ -132,15 +132,18 @@ func parseTimeoutEnv(raw string) (time.Duration, bool) {
 
 func timeoutHint() string {
 	if IsHeadless() {
-		return fmt.Sprintf("keyring prompt may be blocked (headless/SSH environment?). Use --allow-insecure-store or set %s=1", envAllowInsecure)
+		return fmt.Sprintf("keyring prompt may be blocked (headless/SSH environment?), or another bkt process may hold the keyring. Set %s to bypass the keyring, or keep %s=file and %s=1 set and log in again to use the encrypted file store", EnvToken, envBackend, envAllowInsecure)
 	}
-	return fmt.Sprintf("keyring prompt may need more time. Increase timeout via %s (e.g. 60s or 2m)", envTimeout)
+	return fmt.Sprintf("keyring prompt may need more time, or another bkt process may hold the keyring. Increase timeout via %s (e.g. 60s or 2m)", envTimeout)
 }
 
 // Store wraps access to the configured keyring backend.
 type Store struct {
 	kr           keyring.Keyring
 	maxChunkSize int // 0 means the backend has no blob-size limit
+	// fileStore marks the encrypted file backend, which does not need the lock
+	// that serializes access to the macOS Keychain.
+	fileStore bool
 }
 
 type openOptions struct {
@@ -200,6 +203,7 @@ func Open(opts ...Option) (*Store, error) {
 	return &Store{
 		kr:           kr,
 		maxChunkSize: chunkSizeForBackends(cfg.AllowedBackends),
+		fileStore:    len(cfg.AllowedBackends) > 0 && cfg.AllowedBackends[0] == keyring.FileBackend,
 	}, nil
 }
 
@@ -303,9 +307,7 @@ func (s *Store) Set(key, value string) error {
 	}
 
 	return s.withTimeout(func() error {
-		return withDarwinKeychainLock(func() error {
-			return s.setValue(key, value)
-		})
+		return s.setValue(key, value)
 	})
 }
 
@@ -317,11 +319,9 @@ func (s *Store) Get(key string) (string, error) {
 
 	var value string
 	err := s.withTimeout(func() error {
-		return withDarwinKeychainLock(func() error {
-			var getErr error
-			value, getErr = s.getValue(key)
-			return getErr
-		})
+		var getErr error
+		value, getErr = s.getValue(key)
+		return getErr
 	})
 	if err != nil {
 		if errors.Is(err, keyring.ErrKeyNotFound) {
@@ -340,9 +340,7 @@ func (s *Store) Delete(key string) error {
 	}
 
 	err := s.withTimeout(func() error {
-		return withDarwinKeychainLock(func() error {
-			return s.deleteValue(key)
-		})
+		return s.deleteValue(key)
 	})
 	if err == nil || errors.Is(err, keyring.ErrKeyNotFound) || errors.Is(err, os.ErrNotExist) {
 		return nil
@@ -351,10 +349,15 @@ func (s *Store) Delete(key string) error {
 }
 
 // withTimeout runs fn with a timeout to prevent keyring operations from hanging.
+// The timeout includes the wait for the macOS Keychain lock.
 func (s *Store) withTimeout(fn func() error) error {
 	ch := make(chan error, 1)
 	go func() {
-		ch <- fn()
+		if s.fileStore {
+			ch <- fn()
+			return
+		}
+		ch <- withDarwinKeychainLock(fn)
 	}()
 
 	ctx, cancel := context.WithTimeout(context.Background(), keyringTimeout())

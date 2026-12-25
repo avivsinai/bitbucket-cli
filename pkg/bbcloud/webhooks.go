@@ -31,34 +31,11 @@ func (c *Client) ListWebhooks(ctx context.Context, workspace, repoSlug string) (
 		url.PathEscape(repoSlug),
 	)
 
-	hooks := []Webhook{}
-	for path != "" {
-		req, err := c.http.NewRequest(ctx, "GET", path, nil)
-		if err != nil {
-			return nil, err
-		}
-
-		var page struct {
-			Values []Webhook `json:"values"`
-			Next   string    `json:"next"`
-		}
-		if err := c.http.Do(req, &page); err != nil {
-			return nil, err
-		}
-
-		hooks = append(hooks, page.Values...)
-
-		if page.Next == "" {
-			break
-		}
-		nextURL, err := url.Parse(page.Next)
-		if err != nil {
-			return nil, err
-		}
-		path = nextURL.RequestURI()
+	hooks, err := collect[Webhook](ctx, c, path, 0)
+	if err != nil {
+		return nil, err
 	}
-
-	return hooks, nil
+	return append([]Webhook{}, hooks...), nil
 }
 
 // CreateWebhook creates a new repository webhook.
