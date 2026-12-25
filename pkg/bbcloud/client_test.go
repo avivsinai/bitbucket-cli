@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -1483,5 +1484,100 @@ func TestListPipelinesRequiresParams(t *testing.T) {
 	_, err = client.ListPipelines(context.Background(), "ws", "", 0)
 	if err == nil {
 		t.Fatal("expected error for empty repo slug")
+	}
+}
+
+// A limit of 0 or above the page maximum used to select pages of 20 or 30, so
+// asking for more items took more requests per item.
+func TestListsRequestTheLargestPageForLargeLimits(t *testing.T) {
+	const total = 250
+	ctx := context.Background()
+	repos := func(c *Client, limit int) (int, error) {
+		got, err := c.ListRepositories(ctx, "ws", limit)
+		return len(got), err
+	}
+	pipelines := func(c *Client, limit int) (int, error) {
+		got, err := c.ListPipelines(ctx, "ws", "repo", limit)
+		return len(got), err
+	}
+	branches := func(c *Client, limit int) (int, error) {
+		got, err := c.ListBranches(ctx, "ws", "repo", BranchListOptions{Limit: limit})
+		return len(got), err
+	}
+	issues := func(c *Client, limit int) (int, error) {
+		got, err := c.ListIssues(ctx, "ws", "repo", IssueListOptions{Limit: limit})
+		return len(got), err
+	}
+	issueComments := func(c *Client, limit int) (int, error) {
+		got, err := c.ListIssueComments(ctx, "ws", "repo", 1, limit)
+		return len(got), err
+	}
+	repoPRs := func(c *Client, limit int) (int, error) {
+		got, err := c.ListPullRequests(ctx, "ws", "repo", PullRequestListOptions{Limit: limit})
+		return len(got), err
+	}
+	workspacePRs := func(c *Client, limit int) (int, error) {
+		got, err := c.ListWorkspacePullRequests(ctx, "ws", "alice", WorkspacePullRequestsOptions{Limit: limit})
+		return len(got), err
+	}
+	statuses := func(c *Client, _ int) (int, error) {
+		got, err := c.CommitStatuses(ctx, "ws", "repo", "abc")
+		return len(got), err
+	}
+
+	tests := []struct {
+		name         string
+		list         func(*Client, int) (int, error)
+		limit        int
+		wantItems    int
+		wantRequests int
+	}{
+		{"repositories all", repos, 0, total, 3},
+		{"repositories 101", repos, 101, 101, 2},
+		{"pipelines all", pipelines, 0, total, 3},
+		{"pipelines 101", pipelines, 101, 101, 2},
+		{"branches all", branches, 0, total, 3},
+		{"branches 101", branches, 101, 101, 2},
+		{"issues all", issues, 0, total, 3},
+		{"issues 101", issues, 101, 101, 2},
+		{"issue comments all", issueComments, 0, total, 3},
+		{"issue comments 101", issueComments, 101, 101, 2},
+		{"commit statuses", statuses, 0, total, 3},
+		// Pull request lists never ask for more than 50 per page.
+		{"pull requests all", repoPRs, 0, total, 5},
+		{"pull requests 100", repoPRs, 100, 100, 2},
+		{"workspace pull requests all", workspacePRs, 0, total, 5},
+		{"workspace pull requests 100", workspacePRs, 100, 100, 2},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			requests := 0
+			client := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				requests++
+				query := r.URL.Query()
+				pageLen, page := 10, 1
+				if raw := query.Get("pagelen"); raw != "" {
+					pageLen, _ = strconv.Atoi(raw)
+				}
+				if raw := query.Get("page"); raw != "" {
+					page, _ = strconv.Atoi(raw)
+				}
+				count := min(pageLen, total-(page-1)*pageLen)
+				body := map[string]any{"values": make([]struct{}, count)}
+				if page*pageLen < total {
+					query.Set("page", strconv.Itoa(page+1))
+					body["next"] = "http://" + r.Host + r.URL.Path + "?" + query.Encode()
+				}
+				_ = json.NewEncoder(w).Encode(body)
+			}))
+
+			items, err := tt.list(client, tt.limit)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if items != tt.wantItems || requests != tt.wantRequests {
+				t.Fatalf("limit %d: %d items in %d requests, want %d items in %d requests", tt.limit, items, requests, tt.wantItems, tt.wantRequests)
+			}
+		})
 	}
 }

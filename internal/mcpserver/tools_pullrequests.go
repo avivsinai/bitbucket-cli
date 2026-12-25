@@ -11,13 +11,13 @@ type listPullRequestsArgs struct {
 	Locator *RepositoryLocator `json:"locator,omitempty" jsonschema:"repository locator; omit to use the frozen context default"`
 	State   string             `json:"state,omitempty" jsonschema:"pull request state: OPEN, MERGED, DECLINED, or ALL; defaults to OPEN"`
 	Role    string             `json:"role,omitempty" jsonschema:"relationship to the authenticated user: all, author, or reviewer; defaults to all"`
-	Limit   int                `json:"limit,omitempty" jsonschema:"maximum pull requests to return; defaults to 25 and is capped at 100"`
+	Limit   int                `json:"limit,omitempty" jsonschema:"maximum pull requests to return; defaults to 25 and is capped at 100 (50 on Bitbucket Cloud)"`
 }
 
 type listMyPullRequestsArgs struct {
 	Role  string `json:"role,omitempty" jsonschema:"required relationship to the authenticated user: author or reviewer"`
 	State string `json:"state,omitempty" jsonschema:"pull request state: OPEN, MERGED, DECLINED, or ALL; defaults to OPEN"`
-	Limit int    `json:"limit,omitempty" jsonschema:"maximum pull requests to return; defaults to 25 and is capped at 100"`
+	Limit int    `json:"limit,omitempty" jsonschema:"maximum pull requests to return; defaults to 25 and is capped at 100 (50 on Bitbucket Cloud)"`
 }
 
 func registerPullRequestListTools(registry *toolRegistry, snap *Snapshot, backend platformBackend) {

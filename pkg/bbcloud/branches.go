@@ -40,10 +40,7 @@ func (c *Client) ListBranches(ctx context.Context, workspace, repoSlug string, o
 		return nil, fmt.Errorf("workspace and repository slug are required")
 	}
 
-	pageLen := opts.Limit
-	if pageLen <= 0 || pageLen > 100 {
-		pageLen = 30
-	}
+	pageLen := pageLenFor(opts.Limit, maxPageLen)
 
 	var params []string
 	params = append(params, fmt.Sprintf("pagelen=%d", pageLen))

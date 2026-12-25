@@ -30,10 +30,7 @@ func (c *Client) ListRepositoryVariables(ctx context.Context, workspace, repoSlu
 		return nil, fmt.Errorf("workspace and repository slug are required")
 	}
 
-	pageLen := opts.Limit
-	if pageLen <= 0 || pageLen > 100 {
-		pageLen = 100
-	}
+	pageLen := pageLenFor(opts.Limit, maxPageLen)
 
 	path := fmt.Sprintf("/repositories/%s/%s/pipelines_config/variables?pagelen=%d",
 		url.PathEscape(workspace),
@@ -196,10 +193,7 @@ func (c *Client) ListWorkspaceVariables(ctx context.Context, workspace string, o
 		return nil, fmt.Errorf("workspace is required")
 	}
 
-	pageLen := opts.Limit
-	if pageLen <= 0 || pageLen > 100 {
-		pageLen = 100
-	}
+	pageLen := pageLenFor(opts.Limit, maxPageLen)
 
 	path := fmt.Sprintf("/workspaces/%s/pipelines-config/variables?pagelen=%d",
 		url.PathEscape(workspace),
@@ -418,10 +412,7 @@ func (c *Client) ListDeploymentVariables(ctx context.Context, workspace, repoSlu
 		return nil, err
 	}
 
-	pageLen := opts.Limit
-	if pageLen <= 0 || pageLen > 100 {
-		pageLen = 100
-	}
+	pageLen := pageLenFor(opts.Limit, maxPageLen)
 
 	path := fmt.Sprintf("/repositories/%s/%s/deployments_config/environments/%s/variables?pagelen=%d",
 		url.PathEscape(workspace),

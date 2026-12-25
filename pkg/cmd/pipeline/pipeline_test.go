@@ -201,6 +201,7 @@ func TestValidateWaitFlags(t *testing.T) {
 		{"max-interval requires wait", []string{"--max-interval", "1m"}, "--max-interval requires --wait"},
 		{"timeout requires wait", []string{"--timeout", "1m"}, "--timeout requires --wait"},
 		{"max below interval", []string{"--wait", "--interval", "1m", "--max-interval", "5s"}, "--max-interval must be >= --interval"},
+		{"interval above the default cap", []string{"--wait", "--interval", "3m"}, ""},
 		{"negative interval", []string{"--wait", "--interval", "-5s"}, "--interval must be positive"},
 	}
 	for _, tt := range tests {
@@ -632,5 +633,80 @@ func TestWaitForPipelineTimeout(t *testing.T) {
 	}
 	if !strings.Contains(errOut.String(), "Timeout waiting for pipeline") {
 		t.Errorf("stderr missing timeout notice: %q", errOut.String())
+	}
+}
+
+// The poll interval used to grow to 2 minutes, so --wait reported a finished
+// pipeline up to 2 minutes late. The clock is fake: a poll only advances it.
+func TestPipelineWaitPollsOftenEnoughWithDefaultFlags(t *testing.T) {
+	const buildTime = 20 * time.Minute
+	var elapsed, lastPoll, longestGap time.Duration
+	polls := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		polls++
+		longestGap = max(longestGap, elapsed-lastPoll)
+		lastPoll = elapsed
+		if elapsed >= buildTime {
+			_, _ = w.Write([]byte(pipelineJSONBody("COMPLETED", "SUCCESSFUL")))
+			return
+		}
+		_, _ = w.Write([]byte(pipelineJSONBody("IN_PROGRESS", "")))
+	}))
+	t.Cleanup(srv.Close)
+	client, err := bbcloud.New(bbcloud.Options{BaseURL: srv.URL, Username: "u", Token: "t"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	cmd := &cobra.Command{Use: "x"}
+	cmd.SetContext(context.Background())
+	w := &waitOptions{waitForPoll: func(_ context.Context, d time.Duration) error {
+		elapsed += d
+		return nil
+	}}
+	addWaitFlags(cmd, w, "")
+	ios := &iostreams.IOStreams{Out: &bytes.Buffer{}, ErrOut: &bytes.Buffer{}}
+	_, timedOut, err := waitForPipeline(cmd, ios, w, pipelineInState("PENDING", "", ""), func(ctx context.Context) (*bbcloud.Pipeline, error) {
+		return client.GetPipeline(ctx, "ws", "repo", "{550e8400-e29b-41d4-a716-446655440000}")
+	})
+	if err != nil || timedOut {
+		t.Fatalf("waitForPipeline: timedOut=%v err=%v", timedOut, err)
+	}
+	if longestGap > 35*time.Second || polls > 60 {
+		t.Fatalf("longest gap between polls = %s in %d polls, want at most 35s in at most 60 polls", longestGap.Round(time.Second), polls)
+	}
+}
+
+// With a 30 s cap on the wait after a failed fetch, three attempts span about
+// a minute, and a longer outage late in a build made --wait exit 1.
+func TestPipelineWaitSurvivesThreeMinuteOutageWithDefaultFlags(t *testing.T) {
+	const outageStart, outageEnd, buildTime = 15 * time.Minute, 18 * time.Minute, 20 * time.Minute
+	var elapsed time.Duration
+	cmd := &cobra.Command{Use: "x"}
+	cmd.SetContext(context.Background())
+	w := &waitOptions{waitForPoll: func(_ context.Context, d time.Duration) error {
+		elapsed += d
+		return nil
+	}}
+	addWaitFlags(cmd, w, "")
+	if err := cmd.ParseFlags([]string{"--wait"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := validateWaitFlags(cmd, w); err != nil {
+		t.Fatal(err)
+	}
+	ios := &iostreams.IOStreams{Out: &bytes.Buffer{}, ErrOut: &bytes.Buffer{}}
+	_, timedOut, err := waitForPipeline(cmd, ios, w, pipelineInState("PENDING", "", ""), func(context.Context) (*bbcloud.Pipeline, error) {
+		switch {
+		case elapsed >= outageStart && elapsed < outageEnd:
+			return nil, errors.New("503 Service Unavailable")
+		case elapsed >= buildTime:
+			return pipelineInState("COMPLETED", "SUCCESSFUL", ""), nil
+		default:
+			return pipelineInState("IN_PROGRESS", "", ""), nil
+		}
+	})
+	if err != nil || timedOut {
+		t.Fatalf("--wait gave up %s into the build: timedOut=%v err=%v", elapsed.Round(time.Second), timedOut, err)
 	}
 }

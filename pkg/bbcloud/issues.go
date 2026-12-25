@@ -119,10 +119,7 @@ func (c *Client) ListIssues(ctx context.Context, workspace, repoSlug string, opt
 		return nil, fmt.Errorf("workspace and repository slug are required")
 	}
 
-	pageLen := opts.Limit
-	if pageLen <= 0 || pageLen > 100 {
-		pageLen = 30
-	}
+	pageLen := pageLenFor(opts.Limit, maxPageLen)
 
 	var params []string
 	params = append(params, fmt.Sprintf("pagelen=%d", pageLen))
@@ -420,10 +417,7 @@ func (c *Client) ListIssueComments(ctx context.Context, workspace, repoSlug stri
 		return nil, fmt.Errorf("workspace and repository slug are required")
 	}
 
-	pageLen := limit
-	if pageLen <= 0 || pageLen > 100 {
-		pageLen = 30
-	}
+	pageLen := pageLenFor(limit, maxPageLen)
 
 	path := fmt.Sprintf("/repositories/%s/%s/issues/%d/comments?pagelen=%d",
 		url.PathEscape(workspace),

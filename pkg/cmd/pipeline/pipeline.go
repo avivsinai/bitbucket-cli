@@ -46,6 +46,10 @@ type waitOptions struct {
 	MaxInterval time.Duration
 	Timeout     time.Duration
 	waitForPoll func(context.Context, time.Duration) error
+
+	// errorMaxInterval raises MaxInterval after a failed fetch. It is zero when
+	// the user set --max-interval.
+	errorMaxInterval time.Duration
 }
 
 type runOptions struct {
@@ -491,7 +495,7 @@ func runPipelineView(cmd *cobra.Command, f *cmdutil.Factory, opts *viewOptions) 
 func addWaitFlags(cmd *cobra.Command, w *waitOptions, waitHelp string) {
 	cmd.Flags().BoolVar(&w.Wait, "wait", false, waitHelp)
 	cmd.Flags().DurationVar(&w.Interval, "interval", 10*time.Second, "Initial polling interval when using --wait")
-	cmd.Flags().DurationVar(&w.MaxInterval, "max-interval", 2*time.Minute, "Maximum polling interval (backoff cap)")
+	cmd.Flags().DurationVar(&w.MaxInterval, "max-interval", cmdutil.DefaultMaxPollInterval, "Maximum polling interval (backoff cap)")
 	cmd.Flags().DurationVar(&w.Timeout, "timeout", 30*time.Minute, "Maximum time to wait for the pipeline (0 for no timeout)")
 }
 
@@ -508,6 +512,10 @@ func validateWaitFlags(cmd *cobra.Command, w *waitOptions) error {
 	}
 	if w.Interval <= 0 {
 		return fmt.Errorf("--interval must be positive")
+	}
+	if !cmd.Flags().Changed("max-interval") {
+		w.MaxInterval = max(w.MaxInterval, w.Interval)
+		w.errorMaxInterval = cmdutil.DefaultMaxErrorPollInterval
 	}
 	if w.MaxInterval <= 0 {
 		return fmt.Errorf("--max-interval must be positive")
@@ -595,7 +603,11 @@ func pollPipelineUntilDone(ctx context.Context, ios *iostreams.IOStreams, w *wai
 			return last, nil
 		}
 
-		next := cmdutil.PollInterval(w.Interval, w.MaxInterval, iteration+consecutiveErrors)
+		maxInterval := w.MaxInterval
+		if consecutiveErrors > 0 {
+			maxInterval = max(maxInterval, w.errorMaxInterval)
+		}
+		next := cmdutil.PollInterval(w.Interval, maxInterval, iteration+consecutiveErrors)
 		if !quietPoll {
 			if _, err := fmt.Fprintf(ios.Out, "\n  Waiting for pipeline to complete... (next poll in %s, Ctrl-C to cancel)\n", next.Round(time.Second)); err != nil {
 				return last, err

@@ -21,18 +21,29 @@ func (c *Client) ListWebhooks(ctx context.Context, projectKey, repoSlug string) 
 	if projectKey == "" || repoSlug == "" {
 		return nil, fmt.Errorf("project key and repository slug are required")
 	}
-	req, err := c.http.NewRequest(ctx, "GET", fmt.Sprintf("/rest/api/1.0/projects/%s/repos/%s/webhooks",
-		url.PathEscape(projectKey), url.PathEscape(repoSlug)), nil)
-	if err != nil {
-		return nil, err
+
+	hooks := []Webhook{}
+	start := 0
+	for {
+		req, err := c.http.NewRequest(ctx, "GET", fmt.Sprintf("/rest/api/1.0/projects/%s/repos/%s/webhooks?limit=%d&start=%d",
+			url.PathEscape(projectKey), url.PathEscape(repoSlug), maxPageSize, start), nil)
+		if err != nil {
+			return nil, err
+		}
+
+		var page paged[Webhook]
+		if err := c.http.Do(req, &page); err != nil {
+			return nil, err
+		}
+
+		hooks = append(hooks, page.Values...)
+
+		// A response without paging fields has no next start and is complete.
+		if page.IsLastPage || page.NextPageStart <= start {
+			return hooks, nil
+		}
+		start = page.NextPageStart
 	}
-	var resp struct {
-		Values []Webhook `json:"values"`
-	}
-	if err := c.http.Do(req, &resp); err != nil {
-		return nil, err
-	}
-	return resp.Values, nil
 }
 
 // CreateWebhookInput describes webhook creation request.

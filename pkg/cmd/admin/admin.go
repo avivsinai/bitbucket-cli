@@ -170,9 +170,9 @@ func newLoggingSetCmd(f *cmdutil.Factory) *cobra.Command {
 		Short: "Update logging configuration (DC only)",
 		Long: `Update the logging configuration of a Bitbucket Data Center instance at
 runtime. You can change the log level (TRACE, DEBUG, INFO, WARN, ERROR)
-and toggle asynchronous logging without restarting the server. This
-command requires a Data Center context and will fail against Cloud
-instances.`,
+and toggle asynchronous logging without restarting the server. Only the
+settings you give are sent. This command requires a Data Center context
+and will fail against Cloud instances.`,
 		Example: `  # Set the log level to INFO
   bkt admin logging set --level INFO
 
@@ -229,6 +229,10 @@ func runLoggingSet(cmd *cobra.Command, f *cmdutil.Factory, opts *struct {
 	Level string
 	Async bool
 }) error {
+	if opts.Level == "" && !cmd.Flags().Changed("async") {
+		return fmt.Errorf("--level or --async is required")
+	}
+
 	_, _, host, err := cmdutil.ResolveContext(f, cmd, cmdutil.FlagValue(cmd, "context"))
 	if err != nil {
 		return err
@@ -242,16 +246,15 @@ func runLoggingSet(cmd *cobra.Command, f *cmdutil.Factory, opts *struct {
 		return err
 	}
 
-	cfg := bbdc.LoggingConfig{}
-	if opts.Level != "" {
-		cfg.Level = strings.ToUpper(opts.Level)
+	update := bbdc.LoggingConfigUpdate{Level: strings.ToUpper(opts.Level)}
+	if cmd.Flags().Changed("async") {
+		update.Async = &opts.Async
 	}
-	cfg.Async = opts.Async
 
 	ctx, cancel := context.WithTimeout(cmd.Context(), 5*time.Second)
 	defer cancel()
 
-	if err := client.UpdateLoggingConfig(ctx, cfg); err != nil {
+	if err := client.UpdateLoggingConfig(ctx, update); err != nil {
 		return err
 	}
 

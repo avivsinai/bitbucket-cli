@@ -28,7 +28,7 @@ func (c *Client) ListBranches(ctx context.Context, projectKey, repoSlug string, 
 		return nil, fmt.Errorf("project key and repository slug are required")
 	}
 
-	query := fmt.Sprintf("limit=%d", valueOrPositive(opts.Limit, 25))
+	query := fmt.Sprintf("limit=%d", valueOrPositive(opts.Limit, maxPageSize))
 	if opts.Filter != "" {
 		query += "&filterText=" + url.QueryEscape(opts.Filter)
 	}
