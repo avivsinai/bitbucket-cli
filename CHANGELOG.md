@@ -17,6 +17,7 @@ All notable changes to this project will be documented here. The format follows
 
 ### Fixed
 - `bkt pr checks --wait` exits 8 instead of 1 when it fails to read the build status 3 times in a row. A script that takes exit 1 as "a build failed" saw a failure when the result was not known. The error text is the same.
+- `bkt pipeline run --wait` and `bkt pipeline view --wait` do the same: they exit 8 instead of 1 when they fail to read the pipeline status 3 times in a row.
 - `bkt skill install`, `preview`, `update` and `publish --tag` accept a Data Center http(s) URL with a port, for example `https://bitbucket.example.com:7990/scm/PROJ/repo.git`. They dropped the port and said that the host is not configured.
 - On macOS, the encrypted file store no longer waits for another `bkt` process that is stuck in a Keychain call. The keyring timeout message named `--allow-insecure-store`, which does not replace a keychain that exists; it now names `BKT_TOKEN`, and `KEYRING_BACKEND=file` with `BKT_ALLOW_INSECURE_STORE=1`.
 - On Data Center, `bkt pr comments delete` reads only the comment that it deletes, and `resolve` and `reopen` stop reading when they find the comment. They read the full activity of the pull request, which is slow on a long one.

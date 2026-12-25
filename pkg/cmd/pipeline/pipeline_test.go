@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -633,6 +634,21 @@ func TestWaitForPipelineTimeout(t *testing.T) {
 	}
 	if !strings.Contains(errOut.String(), "Timeout waiting for pipeline") {
 		t.Errorf("stderr missing timeout notice: %q", errOut.String())
+	}
+}
+
+// Exit code 1 means that the pipeline failed, so an unknown result needs another code.
+func TestWaitForPipelineUnreadableStatusExits8(t *testing.T) {
+	ios := &iostreams.IOStreams{Out: io.Discard, ErrOut: io.Discard}
+	cmd := &cobra.Command{Use: "x"}
+	cmd.SetContext(context.Background())
+
+	_, _, err := waitForPipeline(cmd, ios, waitOptsForTest(), pipelineInState("IN_PROGRESS", "", "RUNNING"), func(context.Context) (*bbcloud.Pipeline, error) {
+		return nil, errors.New("boom")
+	})
+	var exitErr *cmdutil.ExitError
+	if !errors.As(err, &exitErr) || exitErr.Code != 8 || !strings.Contains(exitErr.Msg, "boom") {
+		t.Fatalf("err = %#v, want exit code 8 with the cause", err)
 	}
 }
 

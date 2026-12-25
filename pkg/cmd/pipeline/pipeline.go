@@ -94,7 +94,9 @@ only.
 
 Use --wait to poll the triggered pipeline until it completes, with exponential
 backoff and jitter. Exit codes in --wait mode: 0 = pipeline succeeded,
-1 = pipeline completed unsuccessfully, 8 = timed out while still running, 130 = interrupted.`,
+1 = pipeline completed unsuccessfully or an error before the wait started,
+8 = the result is not known: the wait timed out or the status could not be read
+3 times in a row, 130 = interrupted.`,
 		Example: `  # Run the pipeline on the main branch
   bkt pipeline run
 
@@ -206,7 +208,9 @@ pipeline UUID. This command is available for Bitbucket Cloud contexts only.
 
 Use --wait to poll until the pipeline completes, with exponential backoff and
 jitter. Exit codes in --wait mode: 0 = pipeline succeeded, 1 = pipeline
-completed unsuccessfully, 8 = timed out while still running, 130 = interrupted.`,
+completed unsuccessfully or an error before the wait started, 8 = the result
+is not known: the wait timed out or the status could not be read 3 times in a
+row, 130 = interrupted.`,
 		Example: `  # View pipeline run by build number
   bkt pipeline view 42
 
@@ -575,7 +579,8 @@ func waitForPipeline(cmd *cobra.Command, ios *iostreams.IOStreams, w *waitOption
 		return pipeline, !pipelineCompleted(pipeline), nil
 	}
 	if pollErr != nil {
-		return nil, false, pollErr
+		// Exit code 1 would say that the pipeline failed.
+		return nil, false, &cmdutil.ExitError{Code: 8, Msg: fmt.Sprintf("Error: %v", pollErr)}
 	}
 	return pipeline, false, nil
 }
