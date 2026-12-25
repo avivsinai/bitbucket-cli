@@ -97,6 +97,22 @@ func (c *Client) CurrentUser(ctx context.Context) (*User, error) {
 	return &user, nil
 }
 
+// Account represents a Bitbucket Cloud account (user).
+type Account struct {
+	UUID        string `json:"uuid"`
+	AccountID   string `json:"account_id"`
+	DisplayName string `json:"display_name"`
+	Nickname    string `json:"nickname"`
+	Links       struct {
+		HTML struct {
+			Href string `json:"href"`
+		} `json:"html"`
+		Avatar struct {
+			Href string `json:"href"`
+		} `json:"avatar"`
+	} `json:"links"`
+}
+
 // Repository identifies a Bitbucket Cloud repository.
 type Repository struct {
 	UUID      string `json:"uuid"`

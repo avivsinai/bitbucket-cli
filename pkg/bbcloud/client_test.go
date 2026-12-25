@@ -1504,14 +1504,6 @@ func TestListsRequestTheLargestPageForLargeLimits(t *testing.T) {
 		got, err := c.ListBranches(ctx, "ws", "repo", BranchListOptions{Limit: limit})
 		return len(got), err
 	}
-	issues := func(c *Client, limit int) (int, error) {
-		got, err := c.ListIssues(ctx, "ws", "repo", IssueListOptions{Limit: limit})
-		return len(got), err
-	}
-	issueComments := func(c *Client, limit int) (int, error) {
-		got, err := c.ListIssueComments(ctx, "ws", "repo", 1, limit)
-		return len(got), err
-	}
 	repoPRs := func(c *Client, limit int) (int, error) {
 		got, err := c.ListPullRequests(ctx, "ws", "repo", PullRequestListOptions{Limit: limit})
 		return len(got), err
@@ -1538,10 +1530,6 @@ func TestListsRequestTheLargestPageForLargeLimits(t *testing.T) {
 		{"pipelines 101", pipelines, 101, 101, 2},
 		{"branches all", branches, 0, total, 3},
 		{"branches 101", branches, 101, 101, 2},
-		{"issues all", issues, 0, total, 3},
-		{"issues 101", issues, 101, 101, 2},
-		{"issue comments all", issueComments, 0, total, 3},
-		{"issue comments 101", issueComments, 101, 101, 2},
 		{"commit statuses", statuses, 0, total, 3},
 		// Pull request lists never ask for more than 50 per page.
 		{"pull requests all", repoPRs, 0, total, 5},

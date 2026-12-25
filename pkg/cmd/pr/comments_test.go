@@ -573,20 +573,8 @@ func TestCommentsDeleteDC(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch {
-		case r.Method == http.MethodGet && strings.Contains(r.URL.Path, "/pull-requests/42/activities"):
-			_ = json.NewEncoder(w).Encode(map[string]any{
-				"isLastPage": true,
-				"values": []map[string]any{
-					{
-						"action": "COMMENTED",
-						"comment": map[string]any{
-							"id":      9,
-							"version": 3,
-							"text":    "root",
-						},
-					},
-				},
-			})
+		case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/pull-requests/42/comments/9"):
+			_ = json.NewEncoder(w).Encode(map[string]any{"id": 9, "version": 3, "text": "root"})
 		case r.Method == http.MethodDelete:
 			gotMethod = r.Method
 			gotPath = r.URL.Path

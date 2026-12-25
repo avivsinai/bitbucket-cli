@@ -9,9 +9,12 @@ All notable changes to this project will be documented here. The format follows
 - `bkt pr checks --wait`, `bkt pipeline run --wait`, and `bkt pipeline view --wait` now slow down to one poll about every 30 seconds instead of every 2 minutes, so they report the end of a long build sooner. Set `--max-interval 2m` for the old rate. An `--interval` above 30 seconds also raises the maximum when you do not set `--max-interval`. After a failed status request the wait can still grow to 2 minutes, so an outage of about 3 minutes late in a build does not stop the command.
 - `bkt admin logging set` without `--level` and `--async` is now an error.
 - Go package `pkg/bbdc`: `UpdateLoggingConfig` takes the new type `LoggingConfigUpdate` instead of `LoggingConfig`.
+- Go package `pkg/bbcloud`: the issue API is gone, because Atlassian removed the service and every call fails with 410. This removes the types `Issue`, `IssueComponent`, `IssueMilestone`, `IssueVersion`, `IssueComment`, `IssueListOptions`, `CreateIssueInput`, `UpdateIssueInput` and `IssueAttachment`, and the `Client` methods that use them. `bkt issue` still explains the removal, now also for flags it does not know.
 - The MCP tools `bkt_list_pull_requests` and `bkt_list_my_pull_requests` return at most 50 pull requests on Bitbucket Cloud and set `truncated` when there are more.
+- `bkt skill install --all` installs up to 5 skills at the same time, so a large repository finishes sooner. The first error stops the other installs; skills that were already complete stay installed and recorded.
 
 ### Fixed
+- On Data Center, `bkt pr comments delete` reads only the comment that it deletes, and `resolve` and `reopen` stop reading when they find the comment. They read the full activity of the pull request, which is slow on a long one.
 - `bkt admin logging set` sends only the settings you give. `--level` alone also turned async logging off, and `--async` alone sent an empty level.
 - `bkt webhook list` reads all pages. It stopped after the first page without a warning.
 - Lists use the largest page for `--limit 0` and for limits above 100. They used pages of 20 to 30, so a large list needed up to 5 times more requests and could stop at the command's time limit. Cloud pull request lists ask for at most 50 per page, and Cloud build statuses are read 100 per page.

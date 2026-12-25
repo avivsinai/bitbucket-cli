@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	"github.com/avivsinai/bitbucket-cli/internal/skills/discovery"
 	"github.com/avivsinai/bitbucket-cli/internal/skills/frontmatter"
@@ -35,9 +36,13 @@ type Result struct {
 	Warnings  []string
 }
 
-// Install fetches and writes skills to the target directory. Skills are
-// installed one after another: Bitbucket's request budget is per hour, so a
-// worker pool would only trade throughput for rate-limit errors.
+// installWorkers is the number of skills installed at the same time. It changes
+// how long an install takes, not how many requests it sends.
+const installWorkers = 5
+
+// Install fetches and writes skills to the target directory. The first error
+// cancels the other installs. The result then holds the skills that were
+// completed, and each of them has its lock file entry.
 func Install(ctx context.Context, opts *Options) (*Result, error) {
 	targetDir := opts.Dir
 	if targetDir == "" {
@@ -49,28 +54,62 @@ func Install(ctx context.Context, opts *Options) (*Result, error) {
 		opts.OnProgress(0, total)
 	}
 
+	ctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+
+	var (
+		wg        sync.WaitGroup
+		mu        sync.Mutex // guards the variables below, the lock file and OnProgress
+		done      int
+		installed = make([]bool, total)
+		warnings  = make([]string, total)
+	)
+	slots := make(chan struct{}, installWorkers)
+	for i, skill := range opts.Skills {
+		slots <- struct{}{}
+		if ctx.Err() != nil {
+			break
+		}
+		wg.Go(func() {
+			defer func() { <-slots }()
+			commit, err := installSkill(ctx, opts, skill, targetDir)
+			if err != nil {
+				cancel(fmt.Errorf("failed to install skill %q: %w", skill.InstallName(), err))
+				return
+			}
+
+			mu.Lock()
+			defer mu.Unlock()
+			entry := lockfile.Entry{
+				Source:          opts.Repo.FullName(),
+				SourceURL:       opts.Repo.CloneURL(),
+				SkillPath:       skill.Path + "/SKILL.md",
+				SkillFolderHash: commit,
+				PinnedRef:       opts.PinnedRef,
+			}
+			if err := lockfile.RecordInstall(opts.HomeDir, skill.InstallName(), entry); err != nil {
+				warnings[i] = fmt.Sprintf("could not record install for %s: %v", skill.InstallName(), err)
+			}
+			installed[i] = true
+			done++
+			if opts.OnProgress != nil {
+				opts.OnProgress(done, total)
+			}
+		})
+	}
+	wg.Wait()
+
 	result := &Result{Dir: targetDir}
 	for i, skill := range opts.Skills {
-		commit, err := installSkill(ctx, opts, skill, targetDir)
-		if err != nil {
-			return result, fmt.Errorf("failed to install skill %q: %w", skill.InstallName(), err)
+		if installed[i] {
+			result.Installed = append(result.Installed, skill.InstallName())
 		}
-		result.Installed = append(result.Installed, skill.InstallName())
-
-		entry := lockfile.Entry{
-			Source:          opts.Repo.FullName(),
-			SourceURL:       opts.Repo.CloneURL(),
-			SkillPath:       skill.Path + "/SKILL.md",
-			SkillFolderHash: commit,
-			PinnedRef:       opts.PinnedRef,
+		if warnings[i] != "" {
+			result.Warnings = append(result.Warnings, warnings[i])
 		}
-		if err := lockfile.RecordInstall(opts.HomeDir, skill.InstallName(), entry); err != nil {
-			result.Warnings = append(result.Warnings, fmt.Sprintf("could not record install for %s: %v", skill.InstallName(), err))
-		}
-
-		if opts.OnProgress != nil {
-			opts.OnProgress(i+1, total)
-		}
+	}
+	if done < total {
+		return result, context.Cause(ctx)
 	}
 	return result, nil
 }
