@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -685,46 +686,63 @@ func TestSetPullRequestCommentThreadResolved(t *testing.T) {
 	}
 }
 
+// Delete needs only the comment version, so it must not read the activity feed.
 func TestDeletePullRequestComment(t *testing.T) {
-	var gotMethod, gotPath, gotQuery string
+	var got []string
 	client := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
+		got = append(got, r.Method+" "+r.URL.RequestURI())
+		comment := map[string]any{"id": 9, "version": 3, "text": "root"}
 		switch {
-		case r.Method == http.MethodGet && strings.Contains(r.URL.Path, "/pull-requests/42/activities"):
+		case r.Method == http.MethodDelete:
+			w.WriteHeader(http.StatusNoContent)
+		case strings.HasSuffix(r.URL.Path, "/activities"):
 			_ = json.NewEncoder(w).Encode(map[string]any{
 				"isLastPage": true,
-				"values": []map[string]any{
-					{
-						"action": "COMMENTED",
-						"comment": map[string]any{
-							"id":      9,
-							"version": 3,
-							"text":    "root",
-						},
-					},
-				},
+				"values":     []map[string]any{{"action": "COMMENTED", "comment": comment}},
 			})
-		case r.Method == http.MethodDelete:
-			gotMethod = r.Method
-			gotPath = r.URL.Path
-			gotQuery = r.URL.RawQuery
-			w.WriteHeader(http.StatusNoContent)
 		default:
-			http.NotFound(w, r)
+			_ = json.NewEncoder(w).Encode(comment)
 		}
 	}))
 
 	if err := client.DeletePullRequestComment(context.Background(), "PROJ", "repo", 42, 9); err != nil {
 		t.Fatalf("DeletePullRequestComment: %v", err)
 	}
-	if gotMethod != http.MethodDelete {
-		t.Errorf("method = %s, want DELETE", gotMethod)
+	const path = "/rest/api/1.0/projects/PROJ/repos/repo/pull-requests/42/comments/9"
+	if want := []string{"GET " + path, "DELETE " + path + "?version=3"}; !slices.Equal(got, want) {
+		t.Fatalf("requests = %q, want %q", got, want)
 	}
-	if gotPath != "/rest/api/1.0/projects/PROJ/repos/repo/pull-requests/42/comments/9" {
-		t.Errorf("path = %q", gotPath)
+}
+
+// Resolve used to read the whole activity feed after it had found the comment.
+func TestSetPullRequestCommentThreadResolvedStopsAtTheCommentPage(t *testing.T) {
+	var starts []string
+	client := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPut {
+			_ = json.NewEncoder(w).Encode(map[string]any{"id": 9, "version": 4, "threadResolved": true})
+			return
+		}
+		start := r.URL.Query().Get("start")
+		starts = append(starts, start)
+		page := map[string]any{"isLastPage": start == "200"}
+		switch start {
+		case "0": // a page without comments is not the end of the feed
+			page["nextPageStart"] = 100
+			page["values"] = []map[string]any{{"action": "OPENED"}}
+		case "100":
+			page["nextPageStart"] = 200
+			page["values"] = []map[string]any{{"action": "COMMENTED", "comment": map[string]any{"id": 9, "version": 3}}}
+		default:
+			page["values"] = []map[string]any{{"action": "COMMENTED", "comment": map[string]any{"id": 1, "version": 1}}}
+		}
+		_ = json.NewEncoder(w).Encode(page)
+	}))
+
+	if _, err := client.SetPullRequestCommentThreadResolved(context.Background(), "PROJ", "repo", 42, 9, true); err != nil {
+		t.Fatalf("SetPullRequestCommentThreadResolved: %v", err)
 	}
-	if gotQuery != "version=3" {
-		t.Errorf("query = %q, want version=3", gotQuery)
+	if want := []string{"0", "100"}; !slices.Equal(starts, want) {
+		t.Fatalf("activity pages read = %q, want %q", starts, want)
 	}
 }
 

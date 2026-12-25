@@ -427,26 +427,12 @@ func (c *Client) ListPullRequestComments(ctx context.Context, projectKey, repoSl
 // SetPullRequestCommentThreadResolved resolves or reopens a top-level pull
 // request comment thread.
 func (c *Client) SetPullRequestCommentThreadResolved(ctx context.Context, projectKey, repoSlug string, prID, commentID int, resolved bool) (*PullRequestComment, error) {
-	if projectKey == "" || repoSlug == "" {
-		return nil, fmt.Errorf("project key and repository slug are required")
-	}
-	if prID <= 0 {
-		return nil, fmt.Errorf("pull request id must be positive")
-	}
-	if commentID <= 0 {
-		return nil, fmt.Errorf("comment id must be positive")
-	}
-
-	comments, err := c.ListPullRequestComments(ctx, projectKey, repoSlug, prID)
+	thread, err := c.GetPullRequestCommentThread(ctx, projectKey, repoSlug, prID, commentID)
 	if err != nil {
 		return nil, err
 	}
-
-	current, err := findPullRequestComment(comments, commentID)
-	if err != nil {
-		return nil, err
-	}
-	if current.Depth > 0 {
+	current := &thread.Root
+	if current.ID != commentID {
 		return nil, ErrPullRequestCommentNotTopLevel
 	}
 	if current.ThreadResolved == resolved {
@@ -509,15 +495,6 @@ func (c PullRequestComment) updatePayload(resolved bool) map[string]any {
 	return body
 }
 
-func findPullRequestComment(comments []PullRequestComment, commentID int) (*PullRequestComment, error) {
-	for i := range comments {
-		if comments[i].ID == commentID {
-			return &comments[i], nil
-		}
-	}
-	return nil, fmt.Errorf("pull request comment %d not found", commentID)
-}
-
 // DeletePullRequestComment deletes a pull request comment.
 func (c *Client) DeletePullRequestComment(ctx context.Context, projectKey, repoSlug string, prID, commentID int) error {
 	if projectKey == "" || repoSlug == "" {
@@ -530,25 +507,17 @@ func (c *Client) DeletePullRequestComment(ctx context.Context, projectKey, repoS
 		return fmt.Errorf("comment id must be positive")
 	}
 
-	comments, err := c.ListPullRequestComments(ctx, projectKey, repoSlug, prID)
+	path := pullRequestPath(projectKey, repoSlug, prID, fmt.Sprintf("/comments/%d", commentID))
+	req, err := c.http.NewRequest(ctx, "GET", path, nil)
 	if err != nil {
 		return err
 	}
-	current, err := findPullRequestComment(comments, commentID)
-	if err != nil {
+	var current PullRequestComment
+	if err := c.http.Do(req, &current); err != nil {
 		return err
 	}
 
-	query := url.Values{}
-	query.Set("version", fmt.Sprint(current.Version))
-	path := fmt.Sprintf("/rest/api/1.0/projects/%s/repos/%s/pull-requests/%d/comments/%d?%s",
-		url.PathEscape(projectKey),
-		url.PathEscape(repoSlug),
-		prID,
-		commentID,
-		query.Encode(),
-	)
-	req, err := c.http.NewRequest(ctx, "DELETE", path, nil)
+	req, err = c.http.NewRequest(ctx, "DELETE", fmt.Sprintf("%s?version=%d", path, current.Version), nil)
 	if err != nil {
 		return err
 	}
