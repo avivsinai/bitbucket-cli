@@ -32,29 +32,9 @@ func (c *Client) ListProjectPermissions(ctx context.Context, projectKey string, 
 
 func (c *Client) listPermissions(ctx context.Context, path string, limit int) ([]Permission, error) {
 	pageLimit := valueOrPositive(limit, 100)
-	start := 0
-	var out []Permission
-
-	for {
-		u := fmt.Sprintf("%s?limit=%d&start=%d", path, pageLimit, start)
-		req, err := c.http.NewRequest(ctx, "GET", u, nil)
-		if err != nil {
-			return nil, err
-		}
-		var resp paged[Permission]
-		if err := c.http.Do(req, &resp); err != nil {
-			return nil, err
-		}
-		out = append(out, resp.Values...)
-		if resp.IsLastPage || len(resp.Values) == 0 || (limit > 0 && len(out) >= limit) {
-			if limit > 0 && len(out) > limit {
-				out = out[:limit]
-			}
-			break
-		}
-		start = resp.NextPageStart
-	}
-	return out, nil
+	return collect(limit, 0, func(_, start int) (*paged[Permission], error) {
+		return getPage[Permission](ctx, c, fmt.Sprintf("%s?limit=%d&start=%d", path, pageLimit, start))
+	})
 }
 
 // GrantRepoPermission assigns a permission to a user for a repository.

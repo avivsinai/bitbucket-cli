@@ -29,11 +29,6 @@ type PullRequestTask struct {
 	ResolvedOn string   `json:"resolved_on,omitempty"`
 }
 
-type pullRequestTaskListPage struct {
-	Values []PullRequestTask `json:"values"`
-	Next   string            `json:"next"`
-}
-
 func pullRequestTasksPath(workspace, repoSlug string, prID int) string {
 	return fmt.Sprintf("/repositories/%s/%s/pullrequests/%d/tasks",
 		url.PathEscape(workspace),
@@ -71,37 +66,7 @@ func (c *Client) ListPullRequestTasks(ctx context.Context, workspace, repoSlug s
 
 	path := fmt.Sprintf("%s?pagelen=%d", pullRequestTasksPath(workspace, repoSlug, prID), pageLen)
 
-	var tasks []PullRequestTask
-	for path != "" {
-		req, err := c.http.NewRequest(ctx, "GET", path, nil)
-		if err != nil {
-			return nil, err
-		}
-
-		var page pullRequestTaskListPage
-		if err := c.http.Do(req, &page); err != nil {
-			return nil, err
-		}
-
-		tasks = append(tasks, page.Values...)
-
-		if limit > 0 && len(tasks) >= limit {
-			tasks = tasks[:limit]
-			break
-		}
-
-		if page.Next == "" {
-			break
-		}
-
-		nextURL, err := url.Parse(page.Next)
-		if err != nil {
-			return nil, err
-		}
-		path = nextURL.RequestURI()
-	}
-
-	return tasks, nil
+	return collect[PullRequestTask](ctx, c, path, limit)
 }
 
 // CreatePullRequestTask creates a standalone PR-level task with the given text.

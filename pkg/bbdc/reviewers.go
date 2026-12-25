@@ -35,53 +35,10 @@ func (c *Client) ListProjectReviewerGroups(ctx context.Context, projectKey strin
 		return nil, fmt.Errorf("project key is required")
 	}
 
-	var (
-		start = 0
-		found []ProjectReviewerGroup
-	)
-
-	for {
-		pageSize := maxPageSize
-		if limit > 0 {
-			remaining := limit - len(found)
-			if remaining <= 0 {
-				break
-			}
-			if remaining < pageSize {
-				pageSize = remaining
-			}
-		}
-
-		path := fmt.Sprintf("/rest/api/1.0/projects/%s/settings/reviewer-groups?limit=%d&start=%d",
-			url.PathEscape(projectKey), pageSize, start)
-		req, err := c.http.NewRequest(ctx, "GET", path, nil)
-		if err != nil {
-			return nil, err
-		}
-
-		var resp paged[ProjectReviewerGroup]
-		if err := c.http.Do(req, &resp); err != nil {
-			return nil, err
-		}
-
-		found = append(found, resp.Values...)
-
-		if limit > 0 && len(found) >= limit {
-			found = found[:limit]
-			break
-		}
-
-		if resp.IsLastPage || len(resp.Values) == 0 {
-			break
-		}
-
-		if resp.NextPageStart <= start {
-			return nil, fmt.Errorf("invalid pagination response: nextPageStart %d did not advance from %d", resp.NextPageStart, start)
-		}
-		start = resp.NextPageStart
-	}
-
-	return found, nil
+	return collect(limit, 0, func(size, start int) (*paged[ProjectReviewerGroup], error) {
+		return getPage[ProjectReviewerGroup](ctx, c, fmt.Sprintf("/rest/api/1.0/projects/%s/settings/reviewer-groups?limit=%d&start=%d",
+			url.PathEscape(projectKey), size, start))
+	})
 }
 
 // ListReviewerGroups returns reviewer groups associated with a repository's default reviewers.

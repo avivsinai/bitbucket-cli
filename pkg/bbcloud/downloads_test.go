@@ -62,12 +62,12 @@ func TestListDownloadsPagination(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		switch requestCount {
 		case 1:
-			_ = json.NewEncoder(w).Encode(downloadListPage{
+			_ = json.NewEncoder(w).Encode(listPage[Download]{
 				Values: []Download{{Name: "a.png", Size: 10}},
 				Next:   serverURL + "/repositories/ws/repo/downloads?page=2",
 			})
 		case 2:
-			_ = json.NewEncoder(w).Encode(downloadListPage{
+			_ = json.NewEncoder(w).Encode(listPage[Download]{
 				Values: []Download{{Name: "b.png", Size: 20}},
 			})
 		default:

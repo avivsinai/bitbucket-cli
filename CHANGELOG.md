@@ -10,12 +10,14 @@ All notable changes to this project will be documented here. The format follows
 - `bkt admin logging set` without `--level` and `--async` is now an error.
 - Go package `pkg/bbdc`: `UpdateLoggingConfig` takes the new type `LoggingConfigUpdate` instead of `LoggingConfig`.
 - Go package `pkg/bbcloud`: the issue API is gone, because Atlassian removed the service and every call fails with 410. This removes the types `Issue`, `IssueComponent`, `IssueMilestone`, `IssueVersion`, `IssueComment`, `IssueListOptions`, `CreateIssueInput`, `UpdateIssueInput` and `IssueAttachment`, and the `Client` methods that use them. `bkt issue` still explains the removal, now also for flags it does not know.
+- Go package `pkg/bbcloud`: the type `PipelinePage` is gone. No function returned it.
 - The MCP tools `bkt_list_pull_requests` and `bkt_list_my_pull_requests` return at most 50 pull requests on Bitbucket Cloud and set `truncated` when there are more.
 - `bkt skill install --all` installs up to 5 skills at the same time, so a large repository finishes sooner. The first error stops the other installs; skills that were already complete stay installed and recorded.
 
 ### Fixed
 - On macOS, the encrypted file store no longer waits for another `bkt` process that is stuck in a Keychain call. The keyring timeout message named `--allow-insecure-store`, which does not replace a keychain that exists; it now names `BKT_TOKEN`, and `KEYRING_BACKEND=file` with `BKT_ALLOW_INSECURE_STORE=1`.
 - On Data Center, `bkt pr comments delete` reads only the comment that it deletes, and `resolve` and `reopen` stop reading when they find the comment. They read the full activity of the pull request, which is slow on a long one.
+- Data Center lists of projects, repositories, pull requests, branches and permissions stop with an error when the server gives a next page that does not move forward. They read the same page again and again.
 - `bkt admin logging set` sends only the settings you give. `--level` alone also turned async logging off, and `--async` alone sent an empty level.
 - `bkt webhook list` reads all pages. It stopped after the first page without a warning.
 - Lists use the largest page for `--limit 0` and for limits above 100. They used pages of 20 to 30, so a large list needed up to 5 times more requests and could stop at the command's time limit. Cloud pull request lists ask for at most 50 per page, and Cloud build statuses are read 100 per page.

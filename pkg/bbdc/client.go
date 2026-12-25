@@ -176,6 +176,44 @@ type paged[T any] struct {
 	Values        []T  `json:"values"`
 }
 
+func getPage[T any](ctx context.Context, c *Client, path string) (*paged[T], error) {
+	req, err := c.http.NewRequest(ctx, "GET", path, nil)
+	if err != nil {
+		return nil, err
+	}
+
+	var page paged[T]
+	if err := c.http.Do(req, &page); err != nil {
+		return nil, err
+	}
+	return &page, nil
+}
+
+// collect fetches pages from start on and returns at most limit items, where
+// limit <= 0 means all items. It passes fetch the number of items that are
+// still missing, at most maxPageSize; fetch can use its own page size instead.
+func collect[T any](limit, start int, fetch func(size, start int) (*paged[T], error)) ([]T, error) {
+	var items []T
+	for {
+		page, err := fetch(pageSizeFor(limit-len(items)), start)
+		if err != nil {
+			return nil, err
+		}
+		items = append(items, page.Values...)
+
+		if limit > 0 && len(items) >= limit {
+			return items[:limit], nil
+		}
+		if page.IsLastPage || len(page.Values) == 0 {
+			return items, nil
+		}
+		if page.NextPageStart <= start {
+			return nil, fmt.Errorf("invalid pagination response: nextPageStart %d did not advance from %d", page.NextPageStart, start)
+		}
+		start = page.NextPageStart
+	}
+}
+
 // RepositoriesPage is one bounded page of repositories.
 type RepositoriesPage struct {
 	Values    []Repository
@@ -291,42 +329,13 @@ func (u User) Matches(identifier string) bool {
 
 // ListRepositories enumerates repositories for a project, handling pagination.
 func (c *Client) ListRepositories(ctx context.Context, projectKey string, limit int) ([]Repository, error) {
-	var (
-		start = 0
-		found []Repository
-	)
-
-	for {
-		pageSize := maxPageSize
-		if limit > 0 {
-			remaining := limit - len(found)
-			if remaining <= 0 {
-				break
-			}
-			if remaining < pageSize {
-				pageSize = remaining
-			}
-		}
-
-		page, err := c.ListRepositoriesPage(ctx, projectKey, pageSize, start)
+	return collect(limit, 0, func(size, start int) (*paged[Repository], error) {
+		page, err := c.ListRepositoriesPage(ctx, projectKey, size, start)
 		if err != nil {
 			return nil, err
 		}
-
-		found = append(found, page.Values...)
-
-		if limit > 0 && len(found) >= limit {
-			found = found[:limit]
-			break
-		}
-
-		if page.IsLast || len(page.Values) == 0 {
-			break
-		}
-		start = page.NextStart
-	}
-
-	return found, nil
+		return &paged[Repository]{Values: page.Values, IsLastPage: page.IsLast, NextPageStart: page.NextStart}, nil
+	})
 }
 
 // ListRepositoriesPage fetches one repository page and preserves upstream
@@ -480,45 +489,15 @@ func (c *Client) ListPullRequests(ctx context.Context, projectKey, repoSlug, sta
 // and terminates on the last or an empty page. opts.Start is the initial page
 // offset.
 func (c *Client) ListPullRequestsWithOptions(ctx context.Context, projectKey, repoSlug string, opts RepoPullRequestsOptions) ([]PullRequest, error) {
-	var all []PullRequest
-	start := opts.Start
-
-	for {
-		pageSize := maxPageSize
-		if opts.Limit > 0 {
-			remaining := opts.Limit - len(all)
-			if remaining <= 0 {
-				break
-			}
-			if remaining < pageSize {
-				pageSize = remaining
-			}
-		}
-
-		page, err := c.ListRepoPullRequestsPage(ctx, projectKey, repoSlug, RepoPullRequestsOptions{
-			State:    opts.State,
-			Role:     opts.Role,
-			Username: opts.Username,
-			Limit:    pageSize,
-			Start:    start,
-		})
+	return collect(opts.Limit, opts.Start, func(size, start int) (*paged[PullRequest], error) {
+		pageOpts := opts
+		pageOpts.Limit, pageOpts.Start = size, start
+		page, err := c.ListRepoPullRequestsPage(ctx, projectKey, repoSlug, pageOpts)
 		if err != nil {
 			return nil, err
 		}
-
-		all = append(all, page.Values...)
-
-		if page.IsLast || len(page.Values) == 0 {
-			break
-		}
-		start = page.NextStart
-	}
-
-	if opts.Limit > 0 && len(all) > opts.Limit {
-		all = all[:opts.Limit]
-	}
-
-	return all, nil
+		return &paged[PullRequest]{Values: page.Values, IsLastPage: page.IsLast, NextPageStart: page.NextStart}, nil
+	})
 }
 
 // CommitStatuses returns build statuses for a commit.
@@ -619,41 +598,13 @@ func (c *Client) ListDashboardPullRequestsPage(ctx context.Context, opts Dashboa
 
 // ListDashboardPullRequests lists pull requests for the authenticated user across all repositories.
 func (c *Client) ListDashboardPullRequests(ctx context.Context, opts DashboardPullRequestsOptions) ([]PullRequest, error) {
-	var (
-		start = 0
-		all   []PullRequest
-	)
-
-	for {
-		pageSize := maxPageSize
-		if opts.Limit > 0 {
-			remaining := opts.Limit - len(all)
-			if remaining <= 0 {
-				break
-			}
-			if remaining < pageSize {
-				pageSize = remaining
-			}
-		}
-
+	return collect(opts.Limit, 0, func(size, start int) (*paged[PullRequest], error) {
 		pageOpts := opts
-		pageOpts.Limit = pageSize
+		pageOpts.Limit = size
 		page, err := c.ListDashboardPullRequestsPage(ctx, pageOpts, start)
 		if err != nil {
 			return nil, err
 		}
-
-		all = append(all, page.Values...)
-
-		if page.IsLast || len(page.Values) == 0 {
-			break
-		}
-		start = page.NextStart
-	}
-
-	if opts.Limit > 0 && len(all) > opts.Limit {
-		all = all[:opts.Limit]
-	}
-
-	return all, nil
+		return &paged[PullRequest]{Values: page.Values, IsLastPage: page.IsLast, NextPageStart: page.NextStart}, nil
+	})
 }

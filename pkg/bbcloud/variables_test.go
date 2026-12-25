@@ -60,7 +60,7 @@ func TestListRepositoryVariablesPagination(t *testing.T) {
 
 		switch requestCount {
 		case 1:
-			resp := variableListPage{
+			resp := listPage[PipelineVariable]{
 				Values: []PipelineVariable{
 					{UUID: "{uuid-1}", Key: "VAR1", Value: "value1"},
 					{UUID: "{uuid-2}", Key: "VAR2", Value: "value2"},
@@ -69,7 +69,7 @@ func TestListRepositoryVariablesPagination(t *testing.T) {
 			}
 			_ = json.NewEncoder(w).Encode(resp)
 		case 2:
-			resp := variableListPage{
+			resp := listPage[PipelineVariable]{
 				Values: []PipelineVariable{
 					{UUID: "{uuid-3}", Key: "VAR3", Value: "value3"},
 				},
@@ -109,7 +109,7 @@ func TestListRepositoryVariablesRespectsLimit(t *testing.T) {
 		requestCount++
 		w.Header().Set("Content-Type", "application/json")
 
-		resp := variableListPage{
+		resp := listPage[PipelineVariable]{
 			Values: []PipelineVariable{
 				{UUID: "{uuid-1}", Key: "VAR1"},
 				{UUID: "{uuid-2}", Key: "VAR2"},
@@ -368,7 +368,7 @@ func TestListDeploymentEnvironments(t *testing.T) {
 		}
 
 		w.Header().Set("Content-Type", "application/json")
-		resp := deploymentEnvironmentListPage{
+		resp := listPage[DeploymentEnvironment]{
 			Values: []DeploymentEnvironment{
 				{UUID: "{env-1}", Name: "production", Slug: "production"},
 				{UUID: "{env-2}", Name: "staging", Slug: "staging"},
@@ -404,7 +404,7 @@ func TestListDeploymentVariables(t *testing.T) {
 		}
 
 		w.Header().Set("Content-Type", "application/json")
-		resp := variableListPage{
+		resp := listPage[PipelineVariable]{
 			Values: []PipelineVariable{
 				{UUID: "{var-1}", Key: "DEPLOY_VAR", Value: "value1"},
 			},

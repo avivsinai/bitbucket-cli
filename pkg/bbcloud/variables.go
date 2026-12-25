@@ -19,11 +19,6 @@ type VariableListOptions struct {
 	Limit int
 }
 
-type variableListPage struct {
-	Values []PipelineVariable `json:"values"`
-	Next   string             `json:"next"`
-}
-
 // ListRepositoryVariables lists pipeline variables for a repository.
 func (c *Client) ListRepositoryVariables(ctx context.Context, workspace, repoSlug string, opts VariableListOptions) ([]PipelineVariable, error) {
 	if workspace == "" || repoSlug == "" {
@@ -38,37 +33,7 @@ func (c *Client) ListRepositoryVariables(ctx context.Context, workspace, repoSlu
 		pageLen,
 	)
 
-	var variables []PipelineVariable
-	for path != "" {
-		req, err := c.http.NewRequest(ctx, "GET", path, nil)
-		if err != nil {
-			return nil, err
-		}
-
-		var page variableListPage
-		if err := c.http.Do(req, &page); err != nil {
-			return nil, err
-		}
-
-		variables = append(variables, page.Values...)
-
-		if opts.Limit > 0 && len(variables) >= opts.Limit {
-			variables = variables[:opts.Limit]
-			break
-		}
-
-		if page.Next == "" {
-			break
-		}
-
-		nextURL, err := url.Parse(page.Next)
-		if err != nil {
-			return nil, err
-		}
-		path = nextURL.RequestURI()
-	}
-
-	return variables, nil
+	return collect[PipelineVariable](ctx, c, path, opts.Limit)
 }
 
 // CreateRepositoryVariableInput configures repository variable creation.
@@ -200,37 +165,7 @@ func (c *Client) ListWorkspaceVariables(ctx context.Context, workspace string, o
 		pageLen,
 	)
 
-	var variables []PipelineVariable
-	for path != "" {
-		req, err := c.http.NewRequest(ctx, "GET", path, nil)
-		if err != nil {
-			return nil, err
-		}
-
-		var page variableListPage
-		if err := c.http.Do(req, &page); err != nil {
-			return nil, err
-		}
-
-		variables = append(variables, page.Values...)
-
-		if opts.Limit > 0 && len(variables) >= opts.Limit {
-			variables = variables[:opts.Limit]
-			break
-		}
-
-		if page.Next == "" {
-			break
-		}
-
-		nextURL, err := url.Parse(page.Next)
-		if err != nil {
-			return nil, err
-		}
-		path = nextURL.RequestURI()
-	}
-
-	return variables, nil
+	return collect[PipelineVariable](ctx, c, path, opts.Limit)
 }
 
 // CreateWorkspaceVariableInput configures workspace variable creation.
@@ -355,11 +290,6 @@ type DeploymentEnvironment struct {
 	} `json:"environment_type"`
 }
 
-type deploymentEnvironmentListPage struct {
-	Values []DeploymentEnvironment `json:"values"`
-	Next   string                  `json:"next"`
-}
-
 // ListDeploymentEnvironments lists deployment environments for a repository.
 func (c *Client) ListDeploymentEnvironments(ctx context.Context, workspace, repoSlug string) ([]DeploymentEnvironment, error) {
 	if workspace == "" || repoSlug == "" {
@@ -371,32 +301,7 @@ func (c *Client) ListDeploymentEnvironments(ctx context.Context, workspace, repo
 		url.PathEscape(repoSlug),
 	)
 
-	var environments []DeploymentEnvironment
-	for path != "" {
-		req, err := c.http.NewRequest(ctx, "GET", path, nil)
-		if err != nil {
-			return nil, err
-		}
-
-		var page deploymentEnvironmentListPage
-		if err := c.http.Do(req, &page); err != nil {
-			return nil, err
-		}
-
-		environments = append(environments, page.Values...)
-
-		if page.Next == "" {
-			break
-		}
-
-		nextURL, err := url.Parse(page.Next)
-		if err != nil {
-			return nil, err
-		}
-		path = nextURL.RequestURI()
-	}
-
-	return environments, nil
+	return collect[DeploymentEnvironment](ctx, c, path, 0)
 }
 
 // ListDeploymentVariables lists pipeline variables for a deployment environment.
@@ -421,37 +326,7 @@ func (c *Client) ListDeploymentVariables(ctx context.Context, workspace, repoSlu
 		pageLen,
 	)
 
-	var variables []PipelineVariable
-	for path != "" {
-		req, err := c.http.NewRequest(ctx, "GET", path, nil)
-		if err != nil {
-			return nil, err
-		}
-
-		var page variableListPage
-		if err := c.http.Do(req, &page); err != nil {
-			return nil, err
-		}
-
-		variables = append(variables, page.Values...)
-
-		if opts.Limit > 0 && len(variables) >= opts.Limit {
-			variables = variables[:opts.Limit]
-			break
-		}
-
-		if page.Next == "" {
-			break
-		}
-
-		nextURL, err := url.Parse(page.Next)
-		if err != nil {
-			return nil, err
-		}
-		path = nextURL.RequestURI()
-	}
-
-	return variables, nil
+	return collect[PipelineVariable](ctx, c, path, opts.Limit)
 }
 
 // CreateDeploymentVariableInput configures deployment variable creation.

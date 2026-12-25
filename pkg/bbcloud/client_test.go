@@ -186,13 +186,13 @@ func TestListPipelinesPaginates(t *testing.T) {
 			if r.URL.Query().Get("sort") != "-created_on" {
 				t.Fatalf("expected sort=-created_on query in first request")
 			}
-			payload := PipelinePage{
+			payload := listPage[Pipeline]{
 				Values: []Pipeline{{UUID: "1"}, {UUID: "2"}},
 				Next:   serverURL + "/repositories/work/repo/pipelines/?pagelen=20&page=2",
 			}
 			_ = json.NewEncoder(w).Encode(payload)
 		case 2:
-			payload := PipelinePage{
+			payload := listPage[Pipeline]{
 				Values: []Pipeline{{UUID: "3"}},
 			}
 			_ = json.NewEncoder(w).Encode(payload)
@@ -234,7 +234,7 @@ func TestListPipelinesRespectsLimit(t *testing.T) {
 			if r.URL.Query().Get("sort") != "-created_on" {
 				t.Fatalf("expected sort=-created_on query in first request")
 			}
-			payload := PipelinePage{
+			payload := listPage[Pipeline]{
 				Values: []Pipeline{{UUID: "1"}, {UUID: "2"}},
 				Next:   serverURL + "/repositories/work/repo/pipelines/?pagelen=20&page=2",
 			}

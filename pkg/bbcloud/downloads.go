@@ -21,11 +21,6 @@ type Download struct {
 	} `json:"links"`
 }
 
-type downloadListPage struct {
-	Values []Download `json:"values"`
-	Next   string     `json:"next"`
-}
-
 // ListDownloads lists files in a repository's Downloads section.
 func (c *Client) ListDownloads(ctx context.Context, workspace, repoSlug string) ([]Download, error) {
 	if workspace == "" || repoSlug == "" {
@@ -37,32 +32,7 @@ func (c *Client) ListDownloads(ctx context.Context, workspace, repoSlug string) 
 		url.PathEscape(repoSlug),
 	)
 
-	var downloads []Download
-	for path != "" {
-		req, err := c.http.NewRequest(ctx, "GET", path, nil)
-		if err != nil {
-			return nil, err
-		}
-
-		var page downloadListPage
-		if err := c.http.Do(req, &page); err != nil {
-			return nil, err
-		}
-
-		downloads = append(downloads, page.Values...)
-
-		if page.Next == "" {
-			break
-		}
-
-		nextURL, err := url.Parse(page.Next)
-		if err != nil {
-			return nil, err
-		}
-		path = nextURL.RequestURI()
-	}
-
-	return downloads, nil
+	return collect[Download](ctx, c, path, 0)
 }
 
 // UploadDownload uploads a file to a repository's Downloads section. An existing
