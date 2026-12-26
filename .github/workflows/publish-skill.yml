@@ -7,12 +7,21 @@ on:
         description: 'Tag to publish (e.g. v1.2.3)'
         required: true
         type: string
+  workflow_call:
+    inputs:
+      tag:
+        description: "Existing tag to publish skills for"
+        required: true
+        type: string
+    secrets:
+      SKILD_AUTH_JSON:
+        required: true
 
 permissions:
   contents: read
 
 concurrency:
-  group: skill-publish-${{ github.event.inputs.tag }}
+  group: skill-publish-${{ inputs.tag }}
   cancel-in-progress: false
 
 jobs:
