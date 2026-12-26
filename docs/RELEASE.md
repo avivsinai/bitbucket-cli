@@ -40,10 +40,11 @@
      `avivsinai/winget-pkgs` to `microsoft/winget-pkgs` when the publishing
      secret is configured.
    - The workflow emits GitHub build provenance attestations for the released files.
-   - The `Publish skills` job in `release.yml` publishes the `bkt` skill as part
-     of the same release run. Separately, `notify-marketplace.yml` refreshes the
-     marketplace on every push to `master`. `publish-skill.yml` is a manual
-     `workflow_dispatch` fallback for re-publishing an existing tag's skill.
+   - The `Publish skills` job in `release.yml` calls `publish-skill.yml`, which
+     publishes the `bkt` skill as part of the same release run. Start
+     `publish-skill.yml` by hand to publish the skill of an existing tag again.
+     Separately, `notify-marketplace.yml` refreshes the marketplace on every
+     push to `master`.
 
 4. **Post-release**
    - Verify the release artifacts and SBOMs.
