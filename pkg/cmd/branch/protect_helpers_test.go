@@ -8,12 +8,12 @@ func TestMapProtectType(t *testing.T) {
 		in   string
 		want string
 	}{
-		{"no-creates lowercase", "no-creates", "NO_CREATES"},
-		{"no-creates uppercase", "NO-CREATES", "NO_CREATES"},
-		{"no-creates mixed case", "No-Creates", "NO_CREATES"},
-		{"no-deletes", "no-deletes", "NO_DELETES"},
-		{"fast-forward-only", "fast-forward-only", "FAST_FORWARD_ONLY"},
-		{"require-approvals maps to PULL_REQUEST", "require-approvals", "PULL_REQUEST"},
+		{"read-only", "read-only", "read-only"},
+		{"no-creates", "no-creates", "no-creates"},
+		{"no-deletes mixed case", "No-Deletes", "no-deletes"},
+		{"fast-forward-only", "fast-forward-only", "fast-forward-only"},
+		{"pull-request-only", "pull-request-only", "pull-request-only"},
+		{"require-approvals is an alias", "require-approvals", "pull-request-only"},
 		{"unknown type returns empty", "bogus", ""},
 		{"empty string returns empty", "", ""},
 	}

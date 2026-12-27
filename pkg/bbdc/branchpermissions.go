@@ -22,8 +22,11 @@ type BranchRestriction struct {
 	Groups []string `json:"groups"`
 }
 
-// BranchRestrictionInput controls creation of a branch restriction.
+// BranchRestrictionInput controls creation of a branch restriction. Users
+// (usernames) and Groups are exempt from the restriction.
 type BranchRestrictionInput struct {
+	// Type is read-only, no-deletes, fast-forward-only, pull-request-only or,
+	// since Data Center 9.4, no-creates.
 	Type        string
 	MatcherID   string
 	MatcherType string
@@ -33,22 +36,28 @@ type BranchRestrictionInput struct {
 
 // ListBranchRestrictions lists restriction rules for the repository.
 func (c *Client) ListBranchRestrictions(ctx context.Context, projectKey, repoSlug string) ([]BranchRestriction, error) {
-	req, err := c.http.NewRequest(ctx, "GET", fmt.Sprintf("/rest/branch-permissions/2.0/projects/%s/repos/%s/restrictions",
-		url.PathEscape(projectKey),
-		url.PathEscape(repoSlug),
-	), nil)
-	if err != nil {
-		return nil, err
-	}
+	restrictions := []BranchRestriction{}
+	start := 0
+	for {
+		req, err := c.http.NewRequest(ctx, "GET", fmt.Sprintf("/rest/branch-permissions/2.0/projects/%s/repos/%s/restrictions?limit=%d&start=%d",
+			url.PathEscape(projectKey), url.PathEscape(repoSlug), maxPageSize, start), nil)
+		if err != nil {
+			return nil, err
+		}
 
-	var resp struct {
-		Values []BranchRestriction `json:"values"`
-	}
-	if err := c.http.Do(req, &resp); err != nil {
-		return nil, err
-	}
+		var page paged[BranchRestriction]
+		if err := c.http.Do(req, &page); err != nil {
+			return nil, err
+		}
 
-	return resp.Values, nil
+		restrictions = append(restrictions, page.Values...)
+
+		// A response without paging fields has no next start and is complete.
+		if page.IsLastPage || page.NextPageStart <= start {
+			return restrictions, nil
+		}
+		start = page.NextPageStart
+	}
 }
 
 // CreateBranchRestriction creates a new restriction.
@@ -64,7 +73,7 @@ func (c *Client) CreateBranchRestriction(ctx context.Context, projectKey, repoSl
 	}
 
 	body := map[string]any{
-		"type": map[string]any{"id": strings.ToUpper(in.Type)},
+		"type": in.Type,
 		"matcher": map[string]any{
 			"id":        in.MatcherID,
 			"displayId": in.MatcherID,
@@ -74,6 +83,9 @@ func (c *Client) CreateBranchRestriction(ctx context.Context, projectKey, repoSl
 		},
 	}
 
+	// Lists of names, as the 7.21 reference documents. The 8.19 OpenAPI schema
+	// RestRestrictionRequest differs: users is a list of objects, and there are
+	// also userSlugs and groupNames.
 	if len(in.Users) > 0 {
 		body["users"] = in.Users
 	}

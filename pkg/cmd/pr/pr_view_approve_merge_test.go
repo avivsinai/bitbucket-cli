@@ -312,14 +312,85 @@ func TestPRMergeDataCenter(t *testing.T) {
 	if got := mergeBody["message"]; got != "Ship it" {
 		t.Fatalf("message = %v", got)
 	}
-	if got := mergeBody["mergeStrategyId"]; got != "squash" {
-		t.Fatalf("mergeStrategyId = %v", got)
+	if got := mergeBody["strategyId"]; got != "squash" {
+		t.Fatalf("strategyId = %v, body = %v", got, mergeBody)
 	}
-	if got := mergeBody["closeSourceBranch"]; got != false {
-		t.Fatalf("closeSourceBranch = %v", got)
+	if _, ok := mergeBody["closeSourceBranch"]; ok {
+		t.Fatalf("closeSourceBranch is not a Data Center field: %v", mergeBody)
 	}
 	if !strings.Contains(stdout, "Merged pull request #42") {
 		t.Fatalf("unexpected stdout: %s", stdout)
+	}
+}
+
+// Data Center does not store a close-source choice in the pull request.
+func TestPRCreateDataCenterIgnoresCloseSource(t *testing.T) {
+	var body map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"id":7,"title":"Fix"}`))
+	}))
+	t.Cleanup(srv.Close)
+
+	stdout, stderr, err := runCLI(t, dcConfig(srv.URL), "pr", "create", "--title", "Fix", "--body", "", "--source", "feature", "--target", "main", "--close-source")
+	if err != nil || !strings.Contains(stdout, "Created pull request #7") {
+		t.Fatalf("stdout = %q, err = %v", stdout, err)
+	}
+	if _, ok := body["closeSourceBranch"]; ok {
+		t.Errorf("closeSourceBranch is not a Data Center field: %v", body)
+	}
+	if !strings.Contains(stderr, "--close-source is ignored on Data Center") {
+		t.Errorf("stderr = %q, want a warning", stderr)
+	}
+}
+
+// Data Center has no merge option for the source branch, so bkt deletes it in a
+// second request, and only when the user asks for it.
+func TestPRMergeDataCenterCloseSource(t *testing.T) {
+	tests := []struct {
+		name         string
+		args         []string
+		deleteStatus int
+		wantDelete   string
+		wantErr      string
+	}{
+		{name: "default keeps the branch"},
+		{name: "explicit flag deletes the branch", args: []string{"--close-source"}, deleteStatus: http.StatusNoContent,
+			wantDelete: "/rest/branch-utils/1.0/projects/FORK/repos/forked-repo/branches refs/heads/feature"},
+		{name: "failed delete reports the merge", args: []string{"--close-source"}, deleteStatus: http.StatusBadRequest,
+			wantDelete: "/rest/branch-utils/1.0/projects/FORK/repos/forked-repo/branches refs/heads/feature",
+			wantErr:    `merged pull request #42, but failed to delete source branch "feature"`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var deleted string
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch r.Method {
+				case http.MethodGet:
+					w.Header().Set("Content-Type", "application/json")
+					_, _ = w.Write([]byte(`{"id":42,"version":3,"fromRef":{"id":"refs/heads/feature","displayId":"feature",` +
+						`"repository":{"slug":"forked-repo","project":{"key":"FORK"}}}}`))
+				case http.MethodDelete:
+					var body struct{ Name string }
+					_ = json.NewDecoder(r.Body).Decode(&body)
+					deleted = r.URL.Path + " " + body.Name
+					w.WriteHeader(tt.deleteStatus)
+				}
+			}))
+			t.Cleanup(srv.Close)
+
+			stdout, _, err := runCLI(t, dcConfig(srv.URL), append([]string{"pr", "merge", "42"}, tt.args...)...)
+			if deleted != tt.wantDelete {
+				t.Errorf("deleted = %q, want %q", deleted, tt.wantDelete)
+			}
+			if !strings.Contains(stdout, "Merged pull request #42") {
+				t.Errorf("stdout = %q, want the merge", stdout)
+			}
+			if tt.wantErr == "" && err != nil || tt.wantErr != "" && (err == nil || !strings.Contains(err.Error(), tt.wantErr)) {
+				t.Errorf("err = %v, want %q", err, tt.wantErr)
+			}
+		})
 	}
 }
 

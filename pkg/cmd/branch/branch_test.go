@@ -462,9 +462,8 @@ func TestBranchProtectAdd(t *testing.T) {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
-		typeObj, _ := body["type"].(map[string]any)
-		if typeObj["id"] != "FAST_FORWARD_ONLY" {
-			t.Errorf("expected FAST_FORWARD_ONLY type, got %v", typeObj["id"])
+		if body["type"] != "pull-request-only" {
+			t.Errorf("type = %v, want the string pull-request-only", body["type"])
 		}
 		matcher, _ := body["matcher"].(map[string]any)
 		if matcher["id"] != "refs/heads/main" {
@@ -473,7 +472,7 @@ func TestBranchProtectAdd(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"id":   99,
-			"type": "FAST_FORWARD_ONLY",
+			"type": "pull-request-only",
 			"matcher": map[string]any{
 				"id":        "refs/heads/main",
 				"displayId": "main",
@@ -484,7 +483,7 @@ func TestBranchProtectAdd(t *testing.T) {
 	t.Cleanup(srv.Close)
 
 	f, stdout, stderr := newTestFactory(dcConfig(srv.URL))
-	if err := runBranchCmd(t, f, "protect", "add", "main", "--type", "fast-forward-only"); err != nil {
+	if err := runBranchCmd(t, f, "protect", "add", "main", "--type", "require-approvals"); err != nil {
 		t.Fatalf("unexpected error: %v (stderr=%s)", err, stderr.String())
 	}
 	if !strings.Contains(stdout.String(), "Added restriction 99") {
@@ -493,13 +492,27 @@ func TestBranchProtectAdd(t *testing.T) {
 }
 
 func TestBranchProtectAddRejectsBadType(t *testing.T) {
-	f, _, _ := newTestFactory(dcConfig("http://localhost"))
-	err := runBranchCmd(t, f, "protect", "add", "main", "--type", "bogus")
-	if err == nil {
-		t.Fatal("expected error for bad restriction type")
+	const types = "read-only, no-deletes, fast-forward-only, pull-request-only, no-creates"
+	for _, args := range [][]string{{"--type", "bogus"}, nil} {
+		f, _, _ := newTestFactory(dcConfig("http://127.0.0.1:0"))
+		err := runBranchCmd(t, f, append([]string{"protect", "add", "main"}, args...)...)
+		if err == nil || !strings.Contains(err.Error(), types) {
+			t.Errorf("args %q: err = %v, want the list of types", args, err)
+		}
 	}
-	if !strings.Contains(err.Error(), "unsupported restriction type") {
-		t.Errorf("unexpected error: %v", err)
+}
+
+// Data Center has the no-creates type since 9.4.
+func TestBranchProtectAddExplainsRefusedNoCreates(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusBadRequest)
+	}))
+	t.Cleanup(srv.Close)
+
+	f, _, _ := newTestFactory(dcConfig(srv.URL))
+	err := runBranchCmd(t, f, "protect", "add", "main", "--type", "no-creates")
+	if err == nil || !strings.Contains(err.Error(), "9.4") {
+		t.Errorf("err = %v, want the version that has no-creates", err)
 	}
 }
 
