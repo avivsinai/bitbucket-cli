@@ -260,7 +260,7 @@ func runProtectAdd(cmd *cobra.Command, f *cmdutil.Factory, opts *protectOptions)
 	})
 	var httpErr *httpx.HTTPError
 	if typeID == "no-creates" && errors.As(err, &httpErr) && httpErr.StatusCode == http.StatusBadRequest {
-		return fmt.Errorf("%w (the no-creates type needs Data Center 9.4 or later)", err)
+		return fmt.Errorf("%w (if this server is older than Data Center 9.4, it does not have the no-creates type)", err)
 	}
 	if err != nil {
 		return err

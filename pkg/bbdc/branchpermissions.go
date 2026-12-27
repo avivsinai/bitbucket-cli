@@ -83,9 +83,9 @@ func (c *Client) CreateBranchRestriction(ctx context.Context, projectKey, repoSl
 		},
 	}
 
-	// The 7.21 reference documents users and groups as lists of names. The 8.x
-	// OpenAPI schema also lists userSlugs and groupNames, but not as a
-	// replacement.
+	// Lists of names, as the 7.21 reference documents. The 8.19 OpenAPI schema
+	// RestRestrictionRequest differs: users is a list of objects, and there are
+	// also userSlugs and groupNames.
 	if len(in.Users) > 0 {
 		body["users"] = in.Users
 	}
