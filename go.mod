@@ -5,7 +5,7 @@ go 1.26.0
 require (
 	github.com/99designs/keyring v1.2.2
 	github.com/google/jsonschema-go v0.4.4
-	github.com/itchyny/gojq v0.12.20
+	github.com/itchyny/gojq v0.12.21
 	github.com/modelcontextprotocol/go-sdk v1.9.1
 	github.com/spf13/cobra v1.10.2
 	github.com/spf13/pflag v1.1.0
