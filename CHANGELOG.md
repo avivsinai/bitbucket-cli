@@ -5,6 +5,8 @@ All notable changes to this project will be documented here. The format follows
 [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
+
+## [0.47.0] - 2026-12-27
 ### Changed
 - `bkt branch protect add` needs `--type`. The default was `no-creates`, which Data Center has only since 9.4.
 - `bkt admin logging get` shows only the log level. `async` is gone from the text and JSON output, and `bkt admin logging set --async` is an error, because Data Center has no documented REST API for it.
@@ -19,6 +21,7 @@ All notable changes to this project will be documented here. The format follows
 - The help of `bkt branch protect add` says that `--user` and `--group` exempt users and groups from the restriction. It said the opposite.
 - `bkt branch protect list` reads all pages. It showed only the first page, 25 restrictions by default, without a warning.
 - `bkt admin logging get` and `set` use the documented endpoint for the root logger. They used an address that is not in the documentation; `get` failed with 404 on Data Center 8.19.
+
 
 ## [0.46.0] - 2026-12-25
 ### Changed
@@ -1198,7 +1201,8 @@ All notable changes to this project will be documented here. The format follows
 ## [0.1.0] - 2025-10-26
 - Initial public release of `bkt`.
 
-[Unreleased]: https://github.com/avivsinai/bitbucket-cli/compare/v0.46.0...HEAD
+[Unreleased]: https://github.com/avivsinai/bitbucket-cli/compare/v0.47.0...HEAD
+[0.47.0]: https://github.com/avivsinai/bitbucket-cli/compare/v0.46.0...v0.47.0
 [0.46.0]: https://github.com/avivsinai/bitbucket-cli/compare/v0.45.0...v0.46.0
 [0.45.0]: https://github.com/avivsinai/bitbucket-cli/compare/v0.44.0...v0.45.0
 [0.44.0]: https://github.com/avivsinai/bitbucket-cli/compare/v0.43.1...v0.44.0
