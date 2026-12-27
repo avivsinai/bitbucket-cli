@@ -18,7 +18,7 @@ All notable changes to this project will be documented here. The format follows
 - `bkt branch protect add` sends the restriction type in the documented form, and accepts `read-only` and `pull-request-only`. `require-approvals` stays as an old name for `pull-request-only`; the help said that it requires approvals, but the rule prevents changes without a pull request. An unknown type gives an error that lists the valid types.
 - The help of `bkt branch protect add` says that `--user` and `--group` exempt users and groups from the restriction. It said the opposite.
 - `bkt branch protect list` reads all pages. It showed only the first page, 25 restrictions by default, without a warning.
-- `bkt admin logging get` and `set` use the documented endpoint for the root logger. They used an address that is not in the documentation, and failed with 404 on Data Center 8.19.
+- `bkt admin logging get` and `set` use the documented endpoint for the root logger. They used an address that is not in the documentation; `get` failed with 404 on Data Center 8.19.
 
 ## [0.46.0] - 2026-12-25
 ### Changed
