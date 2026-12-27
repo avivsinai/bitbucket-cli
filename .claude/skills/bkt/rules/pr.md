@@ -184,7 +184,7 @@ bkt pr auto-merge enable <id> [flags]
 | `--message` |  | Custom merge commit message |
 | `--project` |  | Bitbucket project key override |
 | `--repo` |  | Repository slug override |
-| `--strategy` |  | Merge strategy ID (leave empty for default) |
+| `--strategy` |  | Merge strategy ID, e.g. squash or rebase-ff-only (leave empty for default) |
 
 ### Inherited Flags
 
@@ -716,7 +716,7 @@ bkt pr create [flags]
 | Flag | Short | Description |
 |---|---|---|
 | `--body` | `-b` | Pull request description (alias for --description) |
-| `--close-source` |  | Close source branch on merge |
+| `--close-source` |  | Close source branch on merge (Cloud only; on Data Center use it with pr merge) |
 | `--description` |  | Pull request description |
 | `--destination` |  | Target branch (alias for --target) |
 | `--draft` | `-d` | Create pull request as a draft (DC 8.18+, Cloud always supported) |
@@ -756,7 +756,7 @@ bkt pr create [flags]
   bkt pr create --pr-template .bitbucket/pull_request_template.md
   bkt pr create -T bugfix.md
 
-  # Create with reviewers and close source branch on merge
+  # Create with reviewers and close source branch on merge (Cloud)
   bkt pr create --title "Fix login bug" --reviewer alice --reviewer bob --close-source
 
   # Create a draft pull request
@@ -1001,9 +1001,19 @@ bkt pr list [flags]
 
 ## bkt pr merge
 
-Merge a pull request. The source branch is closed by default (use
---close-source=false to keep it). An optional merge strategy can be specified
-(e.g. fast_forward, squash) and a custom merge commit message can be provided.
+Merge a pull request. An optional merge strategy and a custom merge commit
+message can be provided.
+
+On Cloud, the source branch is closed by default; use --close-source=false to
+keep it. On Data Center, bkt keeps the source branch by default; give
+--close-source to delete it after the merge.
+
+Strategy IDs are different on each platform, and a repository can disable some
+of them:
+  Data Center   no-ff, ff, ff-only, rebase-no-ff, rebase-ff-only, squash,
+                squash-ff-only
+  Cloud         merge_commit, squash, fast_forward, squash_fast_forward,
+                rebase_fast_forward, rebase_merge
 
 Works on both Data Center and Cloud. On Data Center, the current PR version
 is used for optimistic locking.
@@ -1018,11 +1028,11 @@ bkt pr merge <id> [flags]
 
 | Flag | Short | Description |
 |---|---|---|
-| `--close-source` |  | Close source branch on merge |
+| `--close-source` |  | Close source branch on merge (on Data Center only when you give the flag) |
 | `--message` |  | Merge commit message override |
 | `--project` |  | Bitbucket project key override |
 | `--repo` |  | Repository slug override |
-| `--strategy` |  | Merge strategy ID (e.g., rebase_fast_forward) |
+| `--strategy` |  | Merge strategy ID (e.g., squash; other IDs depend on the platform) |
 | `--workspace` |  | Bitbucket Cloud workspace override |
 
 ### Inherited Flags
@@ -1045,8 +1055,11 @@ bkt pr merge <id> [flags]
   # Merge with a custom commit message
   bkt pr merge 42 --message "Release v1.2.0"
 
-  # Merge using rebase fast-forward strategy and keep source branch
+  # Rebase and fast-forward on Cloud, and keep the source branch
   bkt pr merge 42 --strategy rebase_fast_forward --close-source=false
+
+  # Rebase and fast-forward on Data Center, then delete the source branch
+  bkt pr merge 42 --strategy rebase-ff-only --close-source
 ```
 
 ## bkt pr mergeability

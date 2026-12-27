@@ -117,17 +117,14 @@ func newLoggingCmd(f *cmdutil.Factory) *cobra.Command {
 		Use:   "logging",
 		Short: "Inspect or update logging settings (DC only)",
 		Long: `Inspect or update the logging configuration of a Bitbucket Data Center
-instance. You can view the current log level and async setting, or change
-them at runtime without restarting the server. This command group is only
-available for Data Center contexts.`,
+instance. You can view the log level of the root logger, or change it at
+runtime without restarting the server. This command group is only available
+for Data Center contexts.`,
 		Example: `  # Show the current logging configuration
   bkt admin logging get
 
   # Set the log level to WARN
-  bkt admin logging set --level WARN
-
-  # Enable async logging at DEBUG level
-  bkt admin logging set --level DEBUG --async`,
+  bkt admin logging set --level WARN`,
 	}
 
 	cmd.AddCommand(newLoggingGetCmd(f))
@@ -140,9 +137,8 @@ func newLoggingGetCmd(f *cmdutil.Factory) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "get",
 		Short: "Show current logging configuration (DC only)",
-		Long: `Display the current logging configuration of a Bitbucket Data Center
-instance, including the active log level and whether asynchronous logging
-is enabled. Output defaults to human-readable text but supports JSON via
+		Long: `Display the log level of the root logger of a Bitbucket Data Center
+instance. Output defaults to human-readable text but supports JSON via
 the --json flag. Requires a Data Center context.`,
 		Example: `  # Show logging config in human-readable format
   bkt admin logging get
@@ -160,34 +156,29 @@ the --json flag. Requires a Data Center context.`,
 }
 
 func newLoggingSetCmd(f *cmdutil.Factory) *cobra.Command {
-	opts := &struct {
-		Level string
-		Async bool
-	}{}
+	var level string
 
 	cmd := &cobra.Command{
 		Use:   "set",
 		Short: "Update logging configuration (DC only)",
-		Long: `Update the logging configuration of a Bitbucket Data Center instance at
-runtime. You can change the log level (TRACE, DEBUG, INFO, WARN, ERROR)
-and toggle asynchronous logging without restarting the server. Only the
-settings you give are sent. This command requires a Data Center context
-and will fail against Cloud instances.`,
+		Long: `Set the log level of the root logger of a Bitbucket Data Center instance
+(TRACE, DEBUG, INFO, WARN, ERROR) at runtime, without restarting the server.
+This command requires a Data Center context and will fail against Cloud
+instances.`,
 		Example: `  # Set the log level to INFO
   bkt admin logging set --level INFO
 
-  # Enable async logging
-  bkt admin logging set --async
-
-  # Set DEBUG level with async on a named context
-  bkt admin logging set --level DEBUG --async --context staging-dc`,
+  # Set DEBUG level on a named context
+  bkt admin logging set --level DEBUG --context staging-dc`,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return runLoggingSet(cmd, f, opts)
+			return runLoggingSet(cmd, f, level)
 		},
 	}
 
-	cmd.Flags().StringVar(&opts.Level, "level", "", "Logging level: TRACE, DEBUG, INFO, WARN, ERROR")
-	cmd.Flags().BoolVar(&opts.Async, "async", false, "Enable asynchronous logging")
+	cmd.Flags().StringVar(&level, "level", "", "Logging level: TRACE, DEBUG, INFO, WARN, ERROR")
+	// Kept only so that old scripts get an explanation.
+	cmd.Flags().Bool("async", false, "Not supported")
+	_ = cmd.Flags().MarkHidden("async")
 
 	return cmd
 }
@@ -220,17 +211,17 @@ func runLoggingGet(cmd *cobra.Command, f *cmdutil.Factory) error {
 	}
 
 	return cmdutil.WriteOutput(cmd, ios.Out, cfg, func() error {
-		_, err := fmt.Fprintf(ios.Out, "Level: %s\nAsync: %t\n", cfg.Level, cfg.Async)
+		_, err := fmt.Fprintf(ios.Out, "Level: %s\n", cfg.Level)
 		return err
 	})
 }
 
-func runLoggingSet(cmd *cobra.Command, f *cmdutil.Factory, opts *struct {
-	Level string
-	Async bool
-}) error {
-	if opts.Level == "" && !cmd.Flags().Changed("async") {
-		return fmt.Errorf("--level or --async is required")
+func runLoggingSet(cmd *cobra.Command, f *cmdutil.Factory, level string) error {
+	if cmd.Flags().Changed("async") {
+		return fmt.Errorf("--async is not supported: Bitbucket Data Center has no documented REST API for asynchronous logging; use only --level")
+	}
+	if level == "" {
+		return fmt.Errorf("--level is required")
 	}
 
 	_, _, host, err := cmdutil.ResolveContext(f, cmd, cmdutil.FlagValue(cmd, "context"))
@@ -246,15 +237,10 @@ func runLoggingSet(cmd *cobra.Command, f *cmdutil.Factory, opts *struct {
 		return err
 	}
 
-	update := bbdc.LoggingConfigUpdate{Level: strings.ToUpper(opts.Level)}
-	if cmd.Flags().Changed("async") {
-		update.Async = &opts.Async
-	}
-
 	ctx, cancel := context.WithTimeout(cmd.Context(), 5*time.Second)
 	defer cancel()
 
-	if err := client.UpdateLoggingConfig(ctx, update); err != nil {
+	if err := client.UpdateLoggingConfig(ctx, bbdc.LoggingConfig{Level: strings.ToUpper(level)}); err != nil {
 		return err
 	}
 

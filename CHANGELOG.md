@@ -5,6 +5,20 @@ All notable changes to this project will be documented here. The format follows
 [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
+### Changed
+- `bkt branch protect add` needs `--type`. The default was `no-creates`, which Data Center has only since 9.4.
+- `bkt admin logging get` shows only the log level. `async` is gone from the text and JSON output, and `bkt admin logging set --async` is an error, because Data Center has no documented REST API for it.
+- Go package `pkg/bbdc`: `LoggingConfig` has no `Async` field, and `UpdateLoggingConfig` takes a `LoggingConfig`; the type `LoggingConfigUpdate` is gone. `CreatePROptions.CloseSource` and `MergePROptions.CloseSourceBranch` are gone, because Data Center has no such fields. `CreateBranchRestriction` sends `Type` as you give it, for example `no-deletes`.
+
+### Fixed
+- On Data Center, `bkt pr merge --strategy` sends the strategy in the documented field `strategyId`. It used a field name that Data Center does not document, so the server could ignore your strategy and merge with the default one. The help now lists the strategy IDs of each platform; its example ID was valid only on Cloud.
+- On Data Center, `bkt pr merge --close-source` deletes the source branch after the merge. If the delete fails, the error says that the pull request is merged. Without the flag, `bkt` keeps the branch. The help said that the branch is closed by default, but `bkt` only sent a field that Data Center does not document.
+- On Data Center, `bkt pr create --close-source` prints a warning that the flag is ignored. It gave no sign that Data Center does not document such a setting.
+- `bkt pr decline --delete-source` does not delete anything when the source of the pull request is a tag. It could delete a branch with the same name as the tag.
+- `bkt branch protect add` sends the restriction type in the documented form, and accepts `read-only` and `pull-request-only`. `require-approvals` stays as an old name for `pull-request-only`; the help said that it requires approvals, but the rule prevents changes without a pull request. An unknown type gives an error that lists the valid types.
+- The help of `bkt branch protect add` says that `--user` and `--group` exempt users and groups from the restriction. It said the opposite.
+- `bkt branch protect list` reads all pages. It showed only the first page, 25 restrictions by default, without a warning.
+- `bkt admin logging get` and `set` use the documented endpoint for the root logger. They used an address that is not in the documentation, and failed with 404 on Data Center 8.19.
 
 ## [0.46.0] - 2026-12-25
 ### Changed

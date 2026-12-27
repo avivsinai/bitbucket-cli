@@ -1055,7 +1055,7 @@ via the --draft flag.`,
   bkt pr create --pr-template .bitbucket/pull_request_template.md
   bkt pr create -T bugfix.md
 
-  # Create with reviewers and close source branch on merge
+  # Create with reviewers and close source branch on merge (Cloud)
   bkt pr create --title "Fix login bug" --reviewer alice --reviewer bob --close-source
 
   # Create a draft pull request
@@ -1102,7 +1102,7 @@ via the --draft flag.`,
 	cmd.Flags().StringVar(&opts.Target, "target", "", "Target branch (defaults to the remote's default branch)")
 	cmd.Flags().StringVar(&opts.Destination, "destination", "", "Target branch (alias for --target)")
 	cmd.Flags().StringSliceVar(&opts.Reviewers, "reviewer", nil, "Reviewer username or {UUID} (repeatable)")
-	cmd.Flags().BoolVar(&opts.CloseSource, "close-source", false, "Close source branch on merge")
+	cmd.Flags().BoolVar(&opts.CloseSource, "close-source", false, "Close source branch on merge (Cloud only; on Data Center use it with pr merge)")
 	cmd.Flags().BoolVar(&opts.WithDefaultReviewers, "with-default-reviewers", false, "Add repository default reviewers")
 	cmd.Flags().BoolVarP(&opts.Draft, "draft", "d", false, "Create pull request as a draft (DC 8.18+, Cloud always supported)")
 
@@ -1171,11 +1171,13 @@ func runCreate(cmd *cobra.Command, f *cmdutil.Factory, opts *createOptions) erro
 			SourceProjectKey: sourceProjectKey,
 			SourceRepoSlug:   sourceRepoSlug,
 			Reviewers:        reviewers,
-			CloseSource:      opts.CloseSource,
 			Draft:            opts.Draft,
 		})
 		if err != nil {
 			return err
+		}
+		if opts.CloseSource {
+			fmt.Fprintf(ios.ErrOut, "warning: --close-source is ignored on Data Center, which does not store it in a pull request; use `bkt pr merge %d --close-source` when you merge\n", pr.ID)
 		}
 
 		result := createResult{ID: pr.ID, Title: pr.Title, URL: firstPRLinkDC(pr, "self")}
@@ -2463,9 +2465,19 @@ func newMergeCmd(f *cmdutil.Factory) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "merge <id>",
 		Short: "Merge a pull request",
-		Long: `Merge a pull request. The source branch is closed by default (use
---close-source=false to keep it). An optional merge strategy can be specified
-(e.g. fast_forward, squash) and a custom merge commit message can be provided.
+		Long: `Merge a pull request. An optional merge strategy and a custom merge commit
+message can be provided.
+
+On Cloud, the source branch is closed by default; use --close-source=false to
+keep it. On Data Center, bkt keeps the source branch by default; give
+--close-source to delete it after the merge.
+
+Strategy IDs are different on each platform, and a repository can disable some
+of them:
+  Data Center   no-ff, ff, ff-only, rebase-no-ff, rebase-ff-only, squash,
+                squash-ff-only
+  Cloud         merge_commit, squash, fast_forward, squash_fast_forward,
+                rebase_fast_forward, rebase_merge
 
 Works on both Data Center and Cloud. On Data Center, the current PR version
 is used for optimistic locking.`,
@@ -2475,8 +2487,11 @@ is used for optimistic locking.`,
   # Merge with a custom commit message
   bkt pr merge 42 --message "Release v1.2.0"
 
-  # Merge using rebase fast-forward strategy and keep source branch
-  bkt pr merge 42 --strategy rebase_fast_forward --close-source=false`,
+  # Rebase and fast-forward on Cloud, and keep the source branch
+  bkt pr merge 42 --strategy rebase_fast_forward --close-source=false
+
+  # Rebase and fast-forward on Data Center, then delete the source branch
+  bkt pr merge 42 --strategy rebase-ff-only --close-source`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			id, err := strconv.Atoi(args[0])
@@ -2491,8 +2506,8 @@ is used for optimistic locking.`,
 	cmd.Flags().StringVar(&opts.Project, "project", "", "Bitbucket project key override")
 	cmd.Flags().StringVar(&opts.Repo, "repo", "", "Repository slug override")
 	cmd.Flags().StringVar(&opts.Message, "message", "", "Merge commit message override")
-	cmd.Flags().StringVar(&opts.Strategy, "strategy", "", "Merge strategy ID (e.g., rebase_fast_forward)")
-	cmd.Flags().BoolVar(&opts.CloseSource, "close-source", true, "Close source branch on merge")
+	cmd.Flags().StringVar(&opts.Strategy, "strategy", "", "Merge strategy ID (e.g., squash; other IDs depend on the platform)")
+	cmd.Flags().BoolVar(&opts.CloseSource, "close-source", true, "Close source branch on merge (on Data Center only when you give the flag)")
 
 	return cmd
 }
@@ -2531,15 +2546,22 @@ func runMerge(cmd *cobra.Command, f *cmdutil.Factory, id int, opts *mergeOptions
 		}
 
 		if err := client.MergePullRequest(ctx, projectKey, repoSlug, id, pr.Version, bbdc.MergePROptions{
-			Message:           opts.Message,
-			Strategy:          opts.Strategy,
-			CloseSourceBranch: opts.CloseSource,
+			Message:  opts.Message,
+			Strategy: opts.Strategy,
 		}); err != nil {
 			return err
 		}
 
 		if _, err := fmt.Fprintf(ios.Out, "✓ Merged pull request #%d\n", id); err != nil {
 			return err
+		}
+
+		// The flag defaults to true for Cloud. On Data Center the branch goes
+		// only when the user asks for it.
+		if opts.CloseSource && cmd.Flags().Changed("close-source") {
+			if err := deleteDCSourceBranch(ctx, ios.Out, client, pr, projectKey, repoSlug); err != nil {
+				return fmt.Errorf("merged pull request #%d, but %w", id, err)
+			}
 		}
 		return nil
 
@@ -2672,27 +2694,8 @@ func runDecline(cmd *cobra.Command, f *cmdutil.Factory, id int, opts *declineOpt
 		}
 
 		if opts.DeleteSource {
-			sourceBranch := pr.FromRef.DisplayID
-			if sourceBranch == "" {
-				sourceBranch = pr.FromRef.ID
-			}
-			if sourceBranch != "" {
-				// Use the source ref's own repository for deletion — it may
-				// differ from the destination repo when the PR comes from a fork.
-				srcProject := projectKey
-				srcRepo := repoSlug
-				if pr.FromRef.Repository.Project != nil && pr.FromRef.Repository.Project.Key != "" {
-					srcProject = pr.FromRef.Repository.Project.Key
-				}
-				if pr.FromRef.Repository.Slug != "" {
-					srcRepo = pr.FromRef.Repository.Slug
-				}
-				if err := client.DeleteBranch(ctx, srcProject, srcRepo, sourceBranch, false); err != nil {
-					return fmt.Errorf("declined PR but failed to delete source branch %q: %w", sourceBranch, err)
-				}
-				if _, err := fmt.Fprintf(ios.Out, "Deleted source branch %s\n", sourceBranch); err != nil {
-					return err
-				}
+			if err := deleteDCSourceBranch(ctx, ios.Out, client, pr, projectKey, repoSlug); err != nil {
+				return fmt.Errorf("declined PR but %w", err)
 			}
 		}
 
@@ -2729,6 +2732,30 @@ func runDecline(cmd *cobra.Command, f *cmdutil.Factory, id int, opts *declineOpt
 	default:
 		return fmt.Errorf("unsupported host kind %q", host.Kind)
 	}
+}
+
+// deleteDCSourceBranch deletes the source branch of a closed pull request. The
+// branch may live in a fork, so the source ref's own repository comes first.
+func deleteDCSourceBranch(ctx context.Context, out io.Writer, client *bbdc.Client, pr *bbdc.PullRequest, projectKey, repoSlug string) error {
+	branch := cmdutil.FirstNonEmpty(pr.FromRef.DisplayID, pr.FromRef.ID)
+	if branch == "" {
+		return nil
+	}
+	// A pull request can come from a tag, and a branch can have the same name.
+	if strings.HasPrefix(pr.FromRef.ID, "refs/tags/") {
+		return fmt.Errorf("did not delete the source: %q is a tag, not a branch", branch)
+	}
+	if pr.FromRef.Repository.Project != nil && pr.FromRef.Repository.Project.Key != "" {
+		projectKey = pr.FromRef.Repository.Project.Key
+	}
+	if pr.FromRef.Repository.Slug != "" {
+		repoSlug = pr.FromRef.Repository.Slug
+	}
+	if err := client.DeleteBranch(ctx, projectKey, repoSlug, branch, false); err != nil {
+		return fmt.Errorf("failed to delete source branch %q: %w", branch, err)
+	}
+	_, err := fmt.Fprintf(out, "Deleted source branch %s\n", branch)
+	return err
 }
 
 type reopenOptions struct {

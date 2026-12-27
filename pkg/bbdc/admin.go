@@ -1,6 +1,10 @@
 package bbdc
 
-import "context"
+import (
+	"context"
+	"fmt"
+	"net/url"
+)
 
 // RotateSecret triggers encryption key rotation via the secrets manager plugin.
 func (c *Client) RotateSecret(ctx context.Context) error {
@@ -11,36 +15,34 @@ func (c *Client) RotateSecret(ctx context.Context) error {
 	return c.http.Do(req, nil)
 }
 
-// LoggingConfig captures logging control settings.
+// LoggingConfig holds the log level of the root logger.
 type LoggingConfig struct {
 	Level string `json:"level"`
-	Async bool   `json:"async"`
 }
 
-// GetLoggingConfig fetches the current logging configuration.
+// GetLoggingConfig fetches the log level of the root logger.
 func (c *Client) GetLoggingConfig(ctx context.Context) (*LoggingConfig, error) {
-	req, err := c.http.NewRequest(ctx, "GET", "/rest/api/1.0/admin/logs/settings", nil)
+	req, err := c.http.NewRequest(ctx, "GET", "/rest/api/1.0/logs/rootLogger", nil)
 	if err != nil {
 		return nil, err
 	}
 
-	var cfg LoggingConfig
-	if err := c.http.Do(req, &cfg); err != nil {
+	var body struct {
+		LogLevel string `json:"logLevel"`
+	}
+	if err := c.http.Do(req, &body); err != nil {
 		return nil, err
 	}
-	return &cfg, nil
+	return &LoggingConfig{Level: body.LogLevel}, nil
 }
 
-// LoggingConfigUpdate holds the logging settings to change. Fields that are not
-// set are left out of the request.
-type LoggingConfigUpdate struct {
-	Level string `json:"level,omitempty"`
-	Async *bool  `json:"async,omitempty"`
-}
-
-// UpdateLoggingConfig updates logging level/async mode.
-func (c *Client) UpdateLoggingConfig(ctx context.Context, update LoggingConfigUpdate) error {
-	req, err := c.http.NewRequest(ctx, "PUT", "/rest/api/1.0/admin/logs/settings", update)
+// UpdateLoggingConfig sets the log level of the root logger: TRACE, DEBUG,
+// INFO, WARN or ERROR.
+func (c *Client) UpdateLoggingConfig(ctx context.Context, cfg LoggingConfig) error {
+	if cfg.Level == "" {
+		return fmt.Errorf("log level is required")
+	}
+	req, err := c.http.NewRequest(ctx, "PUT", "/rest/api/1.0/logs/rootLogger/"+url.PathEscape(cfg.Level), nil)
 	if err != nil {
 		return err
 	}

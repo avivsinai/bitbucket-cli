@@ -2,7 +2,9 @@ package branch
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"net/http"
 	"strconv"
 	"strings"
 	"time"
@@ -11,6 +13,7 @@ import (
 
 	"github.com/avivsinai/bitbucket-cli/pkg/bbdc"
 	"github.com/avivsinai/bitbucket-cli/pkg/cmdutil"
+	"github.com/avivsinai/bitbucket-cli/pkg/httpx"
 )
 
 type protectOptions struct {
@@ -31,15 +34,16 @@ func newProtectCmd(f *cmdutil.Factory) *cobra.Command {
 repository. Supports listing existing restrictions, adding new ones, and
 removing them by ID.
 
-Restriction types include no-creates, no-deletes, fast-forward-only, and
-require-approvals. Restrictions can target specific users or groups.
+Restriction types are read-only, no-deletes, fast-forward-only,
+pull-request-only and, since Data Center 9.4, no-creates. A restriction applies
+to everyone except the users and groups that you exempt.
 
 This command group currently supports Data Center contexts only.`,
 		Example: `  # List all branch restrictions
   bkt branch protect list
 
-  # Prevent direct pushes to main
-  bkt branch protect add main --type fast-forward-only
+  # Allow changes to main only through pull requests
+  bkt branch protect add main --type pull-request-only
 
   # Remove a restriction by ID
   bkt branch protect remove 42`,
@@ -87,26 +91,30 @@ func newProtectAddCmd(f *cmdutil.Factory) *cobra.Command {
 		Long: `Add a branch restriction to a Bitbucket Data Center repository.
 
 Available restriction types:
-  no-creates          Prevent creating branches matching the pattern
-  no-deletes          Prevent deleting branches matching the pattern
-  fast-forward-only   Only allow fast-forward merges (no force pushes)
-  require-approvals   Require pull request approval before merging
+  read-only           Prevent all changes to the branch
+  no-deletes          Prevent deleting the branch
+  fast-forward-only   Prevent rewriting history (force pushes)
+  pull-request-only   Prevent changes without a pull request
+  no-creates          Prevent creating the branch (Data Center 9.4 or later)
 
-Restrictions can be scoped to specific users or groups with the --user and
---group flags, which are repeatable.
+require-approvals is an old name for pull-request-only. The rule does not
+require approvals; Data Center has a separate merge check for that.
+
+A restriction applies to everyone. The repeatable --user and --group flags
+exempt users and groups: the restriction does not apply to them.
 
 This command currently supports Data Center contexts only.`,
-		Example: `  # Prevent force pushes to main
+		Example: `  # Prevent force pushes to main for everyone
   bkt branch protect add main --type fast-forward-only
 
-  # Require PR approvals on release branches
-  bkt branch protect add release/v2 --type require-approvals
+  # Allow changes to a release branch only through pull requests
+  bkt branch protect add release/v2 --type pull-request-only
 
-  # Block branch deletion for specific users
+  # Let only alice and bob delete main
   bkt branch protect add main --type no-deletes --user alice --user bob
 
-  # Restrict a branch for a group
-  bkt branch protect add develop --type no-creates --group developers`,
+  # Let only one group change a branch
+  bkt branch protect add develop --type read-only --group release-managers`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			opts.Branch = args[0]
@@ -116,9 +124,9 @@ This command currently supports Data Center contexts only.`,
 
 	cmd.Flags().StringVar(&opts.Project, "project", "", "Bitbucket project key override")
 	cmd.Flags().StringVar(&opts.Repo, "repo", "", "Repository slug override")
-	cmd.Flags().StringVar(&opts.Type, "type", "no-creates", "Restriction type (no-creates, no-deletes, fast-forward-only, require-approvals)")
-	cmd.Flags().StringSliceVar(&opts.Users, "user", nil, "Usernames to apply the restriction to (repeatable)")
-	cmd.Flags().StringSliceVar(&opts.Groups, "group", nil, "Group names to apply the restriction to (repeatable)")
+	cmd.Flags().StringVar(&opts.Type, "type", "", "Restriction type, required ("+protectTypes+")")
+	cmd.Flags().StringSliceVar(&opts.Users, "user", nil, "Username that is exempt from the restriction (repeatable)")
+	cmd.Flags().StringSliceVar(&opts.Groups, "group", nil, "Group that is exempt from the restriction (repeatable)")
 
 	return cmd
 }
@@ -227,9 +235,12 @@ func runProtectAdd(cmd *cobra.Command, f *cmdutil.Factory, opts *protectOptions)
 		return fmt.Errorf("context must supply project and repo; use --project/--repo if needed")
 	}
 
+	if opts.Type == "" {
+		return fmt.Errorf("--type is required; use one of %s", protectTypes)
+	}
 	typeID := mapProtectType(opts.Type)
 	if typeID == "" {
-		return fmt.Errorf("unsupported restriction type %q", opts.Type)
+		return fmt.Errorf("unsupported restriction type %q; use one of %s", opts.Type, protectTypes)
 	}
 
 	client, err := cmdutil.NewDCClient(host)
@@ -247,6 +258,10 @@ func runProtectAdd(cmd *cobra.Command, f *cmdutil.Factory, opts *protectOptions)
 		Users:       opts.Users,
 		Groups:      opts.Groups,
 	})
+	var httpErr *httpx.HTTPError
+	if typeID == "no-creates" && errors.As(err, &httpErr) && httpErr.StatusCode == http.StatusBadRequest {
+		return fmt.Errorf("%w (the no-creates type needs Data Center 9.4 or later)", err)
+	}
 	if err != nil {
 		return err
 	}
@@ -295,16 +310,14 @@ func runProtectRemove(cmd *cobra.Command, f *cmdutil.Factory, opts *protectOptio
 	return nil
 }
 
+const protectTypes = "read-only, no-deletes, fast-forward-only, pull-request-only, no-creates"
+
 func mapProtectType(t string) string {
-	switch strings.ToLower(t) {
-	case "no-creates":
-		return "NO_CREATES"
-	case "no-deletes":
-		return "NO_DELETES"
-	case "fast-forward-only":
-		return "FAST_FORWARD_ONLY"
+	switch t = strings.ToLower(t); t {
+	case "read-only", "no-deletes", "fast-forward-only", "pull-request-only", "no-creates":
+		return t
 	case "require-approvals":
-		return "PULL_REQUEST"
+		return "pull-request-only"
 	default:
 		return ""
 	}

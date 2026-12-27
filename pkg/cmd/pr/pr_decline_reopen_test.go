@@ -296,6 +296,29 @@ func TestPRDeclineDeleteSourceUsesFromRefRepo(t *testing.T) {
 	}
 }
 
+// A branch can have the same name as the tag that the pull request comes from.
+func TestPRDeclineDeleteSourceKeepsBranchNamedLikeTag(t *testing.T) {
+	deleted := false
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case http.MethodGet:
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"id":5,"version":1,"fromRef":{"id":"refs/tags/v1","displayId":"v1"}}`))
+		case http.MethodDelete:
+			deleted = true
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	_, _, err := runCLI(t, dcConfig(srv.URL), "pr", "decline", "5", "--delete-source")
+	if deleted {
+		t.Error("a branch was deleted for a tag")
+	}
+	if err == nil || !strings.Contains(err.Error(), "is a tag") {
+		t.Errorf("err = %v, want the tag", err)
+	}
+}
+
 func TestPRReopenDataCenter(t *testing.T) {
 	var reopenCalled bool
 

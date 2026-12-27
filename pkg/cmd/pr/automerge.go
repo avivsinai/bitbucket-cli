@@ -77,7 +77,7 @@ the existing request and its message.`,
 
 	cmd.Flags().StringVar(&opts.Project, "project", "", "Bitbucket project key override")
 	cmd.Flags().StringVar(&opts.Repo, "repo", "", "Repository slug override")
-	cmd.Flags().StringVar(&opts.Strategy, "strategy", "", "Merge strategy ID (leave empty for default)")
+	cmd.Flags().StringVar(&opts.Strategy, "strategy", "", "Merge strategy ID, e.g. squash or rebase-ff-only (leave empty for default)")
 	cmd.Flags().StringVar(&opts.Message, "message", "", "Custom merge commit message")
 	cmd.Flags().BoolVar(&opts.CloseSource, "close-source", opts.CloseSource, "Close source branch when auto-merge completes")
 	_ = cmd.Flags().MarkDeprecated("close-source", "Data Center has no such auto-merge option; it is ignored")

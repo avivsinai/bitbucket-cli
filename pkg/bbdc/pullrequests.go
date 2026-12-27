@@ -546,7 +546,6 @@ type CreatePROptions struct {
 	SourceProjectKey string
 	SourceRepoSlug   string
 	Reviewers        []string
-	CloseSource      bool
 	Draft            bool
 }
 
@@ -588,8 +587,7 @@ func (c *Client) CreatePullRequest(ctx context.Context, projectKey, repoSlug str
 				"project": map[string]any{"key": strings.ToUpper(projectKey)},
 			},
 		},
-		"closeSourceBranch": opts.CloseSource,
-		"draft":             opts.Draft,
+		"draft": opts.Draft,
 	}
 
 	if len(opts.Reviewers) > 0 {
@@ -619,9 +617,8 @@ func (c *Client) CreatePullRequest(ctx context.Context, projectKey, repoSlug str
 
 // MergePROptions controls pull request merges.
 type MergePROptions struct {
-	Message           string
-	Strategy          string
-	CloseSourceBranch bool
+	Message  string
+	Strategy string
 }
 
 // MergePullRequest merges the pull request.
@@ -631,12 +628,11 @@ func (c *Client) MergePullRequest(ctx context.Context, projectKey, repoSlug stri
 	}
 
 	body := map[string]any{
-		"version":           version,
-		"message":           opts.Message,
-		"closeSourceBranch": opts.CloseSourceBranch,
+		"version": version,
+		"message": opts.Message,
 	}
 	if opts.Strategy != "" {
-		body["mergeStrategyId"] = opts.Strategy
+		body["strategyId"] = opts.Strategy
 	}
 
 	req, err := c.http.NewRequest(ctx, "POST", fmt.Sprintf("/rest/api/1.0/projects/%s/repos/%s/pull-requests/%d/merge",
