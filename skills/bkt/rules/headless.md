@@ -4,24 +4,30 @@ Use `BKT_TOKEN` + `BKT_HOST` to run `bkt` in containers and CI pipelines without
 
 ## Quick start
 
+Choose one example per job. Configure the CI secret store to inject the matching token as `BKT_TOKEN` for the trusted step only. Keep the token out of scripts, logs and chat.
+
 ```bash
 # Data Center — token-only bearer auth (default when no username is set)
 export BKT_HOST=https://bitbucket.example.com
-export BKT_TOKEN=my-personal-access-token
 export BKT_PROJECT=MYPROJ   # optional default project
 export BKT_REPO=my-service  # optional default repo
 bkt pr list
+```
 
+```bash
 # Bitbucket Cloud user API token — basic auth; username is required
 export BKT_HOST=https://bitbucket.org
-export BKT_TOKEN=my-api-token
 export BKT_USERNAME=me@example.com
 export BKT_WORKSPACE=my-workspace
 export BKT_REPO=my-repo
 bkt pr list
+```
 
+```bash
 # Bitbucket Cloud repository/project/workspace access token — bearer auth
-export BKT_TOKEN=my-resource-access-token
+export BKT_HOST=https://bitbucket.org
+export BKT_WORKSPACE=my-workspace
+export BKT_REPO=my-repo
 export BKT_AUTH_METHOD=bearer
 unset BKT_USERNAME
 bkt pr list
@@ -70,14 +76,16 @@ require authenticated-user identity, such as cross-repository
 
 ## Bitbucket Pipelines example
 
+Configure `BKT_TOKEN` as a secured pipeline variable before running this step.
+
 ```yaml
 # bitbucket-pipelines.yml
 pipelines:
   default:
     - step:
         script:
-          - bkt pr list --mine
-        variables:
-          BKT_HOST: https://bitbucket.example.com
-          BKT_TOKEN: $MY_PAT_SECRET
+          - export BKT_HOST=https://bitbucket.example.com
+          - export BKT_PROJECT=MYPROJ
+          - export BKT_REPO=my-service
+          - bkt pr list
 ```
