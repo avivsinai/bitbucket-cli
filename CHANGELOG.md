@@ -5,6 +5,12 @@ All notable changes to this project will be documented here. The format follows
 [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
+### Changed
+- `--jq` uses gojq 0.12.21.
+
+### Fixed
+- The bkt skill no longer shows a token on the command line, where the process list, the shell history and an agent can see it. It shows the hidden prompt for a person, `--with-token` with a file for scripts, and an injected `BKT_TOKEN` for CI (#505).
+- The Bitbucket Pipelines example in the bkt skill sets `BKT_HOST` in the script and takes `BKT_TOKEN` from a secured variable. It used a `variables` block on the step.
 
 ## [0.47.0] - 2026-12-27
 ### Changed
